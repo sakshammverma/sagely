@@ -117,7 +117,7 @@ function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: 
                 active ? "bg-surface text-ink shadow-soft" : "text-ink-soft hover:bg-cream/80 hover:text-ink",
               )}
             >
-              {active ? <span className="absolute left-0 top-2.5 h-5 w-[3px] rounded-r-full bg-primary max-lg:hidden" /> : null}
+              {active ? <span className="absolute left-0 top-2.5 h-5 w-[3px] rounded-r-full bg-wine max-lg:hidden" /> : null}
               <Icon className={cn("size-[18px] shrink-0", active ? "text-primary" : "text-muted group-hover:text-ink-soft")} />
               <span className="truncate max-lg:hidden">{item.label}</span>
               {item.tag ? (
@@ -127,7 +127,7 @@ function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: 
                     item.tag === "Pro"
                       ? "bg-accent text-primary"
                       : item.tag === "New"
-                        ? "bg-primary text-[#fbfaf5]"
+                        ? "bg-wine text-[#fbfaf5]"
                         : "bg-cream text-muted",
                   )}
                 >

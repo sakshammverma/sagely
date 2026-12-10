@@ -39,12 +39,13 @@ export function CardHeader({
 
 /* ── Badge ────────────────────────────────────────────────── */
 
-type Tone = "neutral" | "green" | "sage" | "warn" | "danger" | "info" | "outline" | "dark";
+type Tone = "neutral" | "green" | "sage" | "wine" | "warn" | "danger" | "info" | "outline" | "dark";
 
 const tones: Record<Tone, string> = {
   neutral: "bg-cream text-ink-soft",
   green: "bg-accent text-primary-deep",
   sage: "bg-accent-soft text-primary",
+  wine: "bg-wine-soft text-wine",
   warn: "bg-warn-soft text-warn",
   danger: "bg-danger-soft text-danger",
   info: "bg-info-soft text-info",
@@ -93,7 +94,7 @@ export function Eyebrow({ className, children }: { className?: string; children:
         className,
       )}
     >
-      <span className="h-px w-5 bg-sage/60" aria-hidden />
+      <span className="h-px w-5 bg-wine/55" aria-hidden />
       {children}
     </p>
   );

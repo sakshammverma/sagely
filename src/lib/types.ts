@@ -293,6 +293,9 @@ export type ApiErrorCode =
   | "upstream_error"
   | "rate_limited"
   | "invalid_request"
-  | "refused";
+  | "refused"
+  | "unauthorized"
+  | "forbidden"
+  | "conflict";
 
 export type ApiErrorBody = { code: ApiErrorCode; message: string };

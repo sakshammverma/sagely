@@ -2,7 +2,8 @@
 
 /* ──────────────────────────────────────────────────────────────
    Sagely design system
-   Warm editorial neutrals, forest + sage greens, charcoal ink.
+   Warm editorial neutrals, forest + sage greens, charcoal ink,
+   with burgundy as a sparing editorial accent (italics, rules, glow).
    All colors are exposed as Tailwind tokens (bg-canvas, text-ink…)
    ────────────────────────────────────────────────────────────── */
 
@@ -23,6 +24,13 @@
   --color-sage-soft: #a9bfa9;
   --color-accent: #dce6d8;
   --color-accent-soft: #e9efe5;
+
+  /* Burgundy: editorial accent. Use sparingly; green stays the action color */
+  --color-wine: #7b2435;
+  --color-wine-hover: #6a1e2d;
+  --color-wine-deep: #4a1520;
+  --color-wine-rose: #c4919a;
+  --color-wine-soft: #f4e4e4;
 
   /* Type */
   --color-ink: #242a25;
@@ -135,8 +143,8 @@
     text-rendering: optimizeLegibility;
   }
   ::selection {
-    background: var(--color-accent);
-    color: var(--color-primary-deep);
+    background: var(--color-wine-soft);
+    color: var(--color-wine-deep);
   }
   :focus-visible {
     outline: 2px solid var(--color-sage);

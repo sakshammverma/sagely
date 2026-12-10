@@ -11,6 +11,9 @@ const STATUS: Record<ApiErrorCode, number> = {
   upstream_error: 502,
   rate_limited: 429,
   refused: 422,
+  unauthorized: 401,
+  forbidden: 403,
+  conflict: 409,
 };
 
 export class ApiError extends Error {
