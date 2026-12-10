@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { Menu, Plus, MoreHorizontal, X } from "lucide-react";
 import { SagelyMark } from "@/components/ui/platform-icons";
 import { Progress } from "@/components/ui/primitives";
@@ -18,21 +18,52 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <UpgradeProvider>
       <div className="min-h-dvh bg-canvas">
-        <Sidebar />
-        <MobileTopBar />
+        <WithPathname render={(p) => <Sidebar pathname={p} />} />
+        <WithPathname render={(p) => <MobileTopBar pathname={p} />} />
         <main className="pb-24 md:pl-[76px] lg:pl-[256px] lg:pb-0">
-          <div className="mx-auto w-full max-w-[1240px] px-4 pt-5 sm:px-6 md:pt-8 lg:px-10 lg:pt-10">{children}</div>
+          <div className="mx-auto w-full max-w-[1240px] px-4 pt-5 sm:px-6 md:pt-8 lg:px-10 lg:pt-10">
+            {/* App pages render device-local data, so they stream at request time. */}
+            <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+          </div>
         </main>
-        <MobileTabBar />
+        <WithPathname render={(p) => <MobileTabBar pathname={p} />} />
       </div>
     </UpgradeProvider>
   );
 }
 
+function PageSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true">
+      <div className="skeleton h-11 w-56 rounded-xl" />
+      <div className="skeleton h-4 w-80 max-w-full rounded-lg" />
+      <div className="grid gap-5 md:grid-cols-3">
+        <div className="skeleton h-40 rounded-3xl md:col-span-2" />
+        <div className="skeleton h-40 rounded-3xl" />
+      </div>
+      <div className="skeleton h-64 rounded-3xl" />
+    </div>
+  );
+}
+
 /* ── Desktop / tablet sidebar ─────────────────────────────── */
 
-function Sidebar() {
-  const pathname = usePathname();
+/**
+ * usePathname() is request-time data under Cache Components; reading it inside
+ * a Suspense boundary lets the shell prerender with a neutral nav state.
+ */
+function PathnameReader({ render }: { render: (pathname: string) => ReactNode }) {
+  return <>{render(usePathname())}</>;
+}
+function WithPathname({ render }: { render: (pathname: string) => ReactNode }) {
+  return (
+    <Suspense fallback={render("")}>
+      <PathnameReader render={render} />
+    </Suspense>
+  );
+}
+
+function Sidebar({ pathname }: { pathname: string }) {
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-[76px] flex-col border-r border-line bg-[#f8f5ee]/90 backdrop-blur md:flex lg:w-[256px]">
       <div className="flex h-16 items-center gap-2.5 px-5 lg:px-6">
@@ -169,9 +200,8 @@ function SidebarFooter() {
 
 /* ── Mobile ───────────────────────────────────────────────── */
 
-function MobileTopBar() {
+function MobileTopBar({ pathname }: { pathname: string }) {
   const [open, setOpen] = useState(false);
-  const pathname = usePathname();
 
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
@@ -238,8 +268,7 @@ function MobileTopBar() {
   );
 }
 
-function MobileTabBar() {
-  const pathname = usePathname();
+function MobileTabBar({ pathname }: { pathname: string }) {
   const tabs = [NAV_PRIMARY[0], NAV_PRIMARY[2], null, NAV_PRIMARY[3], NAV_SECONDARY[2]];
   return (
     <nav

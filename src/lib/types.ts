@@ -87,6 +87,8 @@ export type GenerationSettings = {
   includeHashtags: boolean;
   xFormat: "single" | "thread";
   variations: number;
+  /** "mine" = write in first person; "other" = commentary crediting the creator. */
+  ownership?: "mine" | "other";
 };
 
 export type LinkedInVariant = {

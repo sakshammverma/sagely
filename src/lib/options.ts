@@ -53,8 +53,29 @@ export const DEFAULT_SETTINGS: GenerationSettings = {
   includeHashtags: true,
   xFormat: "thread",
   variations: 2,
+  ownership: "mine",
 };
 
 export function labelFor<T extends string>(list: { value: T; label: string }[], v: T): string {
   return list.find((x) => x.value === v)?.label ?? v;
 }
+
+export const HOOK_CATEGORIES: { value: import("./types").HookCategory; label: string; example: string }[] = [
+  { value: "curiosity", label: "Curiosity", example: "The one question that rewrote our roadmap." },
+  { value: "contrarian", label: "Contrarian", example: "Your audience is not your market." },
+  { value: "personal", label: "Personal experience", example: "I spent two years chasing followers." },
+  { value: "question", label: "Question", example: "What would you do with 10 more hours a week?" },
+  { value: "number", label: "Number / statistic", example: "40,000 followers. 11 customers." },
+  { value: "story", label: "Story opener", example: "It was 2 a.m. when the email came in." },
+  { value: "other", label: "Other", example: "" },
+];
+
+export const FORMATS: { value: import("./types").ContentFormat; label: string }[] = [
+  { value: "short", label: "Short-form" },
+  { value: "long-story", label: "Long-form story" },
+  { value: "bullets", label: "Bullet points" },
+  { value: "educational", label: "Educational" },
+  { value: "personal-story", label: "Personal story" },
+  { value: "thread", label: "X thread" },
+  { value: "image", label: "Image-supported" },
+];
