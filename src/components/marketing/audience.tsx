@@ -19,7 +19,7 @@ export function Audience() {
           eyebrow="Who it’s for"
           title={
             <>
-              For people with <span className="italic text-primary">more ideas</span> than hours.
+              For people with <span className="italic text-wine">more ideas</span> than hours.
             </>
           }
           description="If you already make video, you already have the raw material. Sagely does the translation."
