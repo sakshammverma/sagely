@@ -1,26 +1,217 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/* ──────────────────────────────────────────────────────────────
+   Sagely design system
+   Warm editorial neutrals, forest + sage greens, charcoal ink.
+   All colors are exposed as Tailwind tokens (bg-canvas, text-ink…)
+   ────────────────────────────────────────────────────────────── */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@theme {
+  /* Surfaces */
+  --color-canvas: #f5f1e8;
+  --color-surface: #fffefa;
+  --color-cream: #efe9dc;
+  --color-cream-deep: #e7e0d0;
+  --color-line: #e5dfd1;
+  --color-line-strong: #d6cfbe;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  /* Brand */
+  --color-primary: #355b45;
+  --color-primary-hover: #2b4b38;
+  --color-primary-deep: #22392b;
+  --color-sage: #78977b;
+  --color-sage-soft: #a9bfa9;
+  --color-accent: #dce6d8;
+  --color-accent-soft: #e9efe5;
+
+  /* Type */
+  --color-ink: #242a25;
+  --color-ink-soft: #464c46;
+  --color-muted: #85877f;
+  --color-faint: #aeafa6;
+
+  /* Status (muted, never neon) */
+  --color-danger: #a9533d;
+  --color-danger-soft: #f4e3dc;
+  --color-warn: #a77b29;
+  --color-warn-soft: #f4ead3;
+  --color-info: #4f6b84;
+  --color-info-soft: #e2e9ee;
+
+  /* Platform marks, toned down to sit inside the palette */
+  --color-linkedin: #2f5f8a;
+  --color-x: #1f2320;
+  --color-youtube: #b2452f;
+  --color-instagram: #a04a6c;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-instrument-serif), ui-serif, Georgia, serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --shadow-soft: 0 1px 2px rgb(36 42 37 / 0.04), 0 6px 20px -10px rgb(36 42 37 / 0.12);
+  --shadow-lift: 0 1px 2px rgb(36 42 37 / 0.05), 0 18px 40px -18px rgb(36 42 37 / 0.22);
+  --shadow-float: 0 2px 4px rgb(36 42 37 / 0.04), 0 30px 70px -30px rgb(36 42 37 / 0.35);
+  --shadow-inset: inset 0 1px 0 rgb(255 255 255 / 0.6);
+
+  --radius-card: 1.25rem;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-fade-up: fade-up 0.7s var(--ease-out-soft) both;
+  --animate-fade-in: fade-in 0.5s ease-out both;
+  --animate-shimmer: shimmer 1.8s linear infinite;
+  --animate-breathe: breathe 2.4s ease-in-out infinite;
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-caret: caret 1s steps(1) infinite;
+  --animate-spin-slow: spin 2.4s linear infinite;
+
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes shimmer {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 0.45;
+      transform: scale(0.92);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-8px);
+    }
+  }
+  @keyframes caret {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+    text-rendering: optimizeLegibility;
+  }
+  ::selection {
+    background: var(--color-accent);
+    color: var(--color-primary-deep);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sage);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* Display serif headline */
+  .font-display {
+    font-family: var(--font-display);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  /* Subtle paper grain for hero areas */
+  .paper {
+    background-image:
+      radial-gradient(circle at 1px 1px, rgb(36 42 37 / 0.045) 1px, transparent 0);
+    background-size: 22px 22px;
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-cream) 0%,
+      var(--color-surface) 50%,
+      var(--color-cream) 100%
+    );
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  .thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  /* Reveal-on-scroll (paired with <Reveal />) */
+  .reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition:
+      opacity 0.8s var(--ease-out-soft),
+      transform 0.8s var(--ease-out-soft);
+  }
+  .reveal[data-visible="true"] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
 }
