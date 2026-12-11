@@ -3,11 +3,18 @@ import { cn } from "@/lib/utils";
 
 /* ── Card ─────────────────────────────────────────────────── */
 
+/** cn() concatenates without resolving conflicts, so drop a default when the caller overrides it. */
+const HAS_BG = /(^|\s)bg-/;
+const HAS_BORDER_COLOR = /(^|\s)border-(?![xytblrse]-|[xytblrse](\s|$)|\d|solid|dashed|dotted|none)[a-z]/;
+
 export function Card({ className, ...props }: ComponentProps<"div">) {
+  const c = className ?? "";
   return (
     <div
       className={cn(
-        "rounded-[var(--radius-card)] border border-line bg-surface shadow-soft",
+        "rounded-[var(--radius-card)] border shadow-soft",
+        !HAS_BORDER_COLOR.test(c) && "border-line",
+        !HAS_BG.test(c) && "bg-surface",
         className,
       )}
       {...props}
