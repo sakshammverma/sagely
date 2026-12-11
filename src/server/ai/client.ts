@@ -1,96 +1,130 @@
 import "server-only";
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type * as z from "zod/v4";
-import { AI_MODEL, isAIConfigured } from "../config";
+import { aiProviderOrder } from "../config";
 import { ApiError } from "../http";
+import { ProviderError, callProvider, expandTargets, type Effort, type ProviderTarget } from "./providers";
 
 /**
- * Thin provider boundary around Claude. Every AI feature calls
- * `generateStructured()` with a zod schema and gets typed data back, so the
- * provider can be swapped without touching route handlers.
+ * Provider boundary for every AI feature. Callers pass a zod schema and get
+ * typed data back. Behind it, free tiers are tried first (Gemini models, then
+ * Groq / any OpenAI-compatible endpoint, then Claude if a key is set); when a
+ * model hits its quota or fails, the next one takes over.
  */
 
-let client: Anthropic | null = null;
-function getClient() {
-  if (!client) client = new Anthropic();
-  return client;
-}
-
-export type Effort = "low" | "medium" | "high";
+export type { Effort };
 
 export type StructuredRequest<S extends z.ZodType> = {
   schema: S;
   system: string;
-  /** User-turn content: plain text, or content blocks (e.g. a PDF document). */
-  content: string | Anthropic.Beta.BetaContentBlockParam[];
+  /** User-turn content (plain text). */
+  content: string;
   effort?: Effort;
   maxTokens?: number;
-  /** Label for cost/usage logs. */
+  /** Label for usage logs. */
   task: string;
 };
 
+/** Models that recently hit a quota or failed are skipped until this time. */
+const cooldownUntil = new Map<string, number>();
+const DEFAULT_COOLDOWN_MS: Partial<Record<ProviderError["kind"], number>> = {
+  rate_limited: 60_000,
+  unavailable: 30_000,
+  auth: 10 * 60_000,
+};
+
+const key = (t: ProviderTarget) => `${t.provider}:${t.model}`;
+
 export async function generateStructured<S extends z.ZodType>(req: StructuredRequest<S>): Promise<z.infer<S>> {
-  if (!isAIConfigured()) {
+  const targets = expandTargets(aiProviderOrder());
+  if (targets.length === 0) {
     throw new ApiError(
       "not_configured",
-      "AI generation isn’t configured on this deployment yet. Add ANTHROPIC_API_KEY to the server environment.",
+      "AI generation isn’t configured on this deployment yet. Add a free GEMINI_API_KEY (or GROQ_API_KEY) to the server environment.",
     );
   }
 
-  const started = Date.now();
-  try {
-    const response = await getClient().beta.messages.parse({
-      model: AI_MODEL,
-      max_tokens: req.maxTokens ?? 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: req.system,
-      output_config: { effort: req.effort ?? "medium", format: betaZodOutputFormat(req.schema) },
-      messages: [{ role: "user", content: req.content }],
-    });
+  const now = Date.now();
+  const ready = targets.filter((t) => (cooldownUntil.get(key(t)) ?? 0) <= now);
+  // If everything is cooling down, try them all anyway rather than failing instantly.
+  const queue = ready.length ? ready : targets;
+  const errors: ProviderError[] = [];
 
-    // Cost visibility: one structured log line per AI call.
-    console.info(
-      JSON.stringify({
-        evt: "ai_call",
-        task: req.task,
-        model: response.model,
-        ms: Date.now() - started,
-        input_tokens: response.usage.input_tokens,
-        output_tokens: response.usage.output_tokens,
-        stop: response.stop_reason,
-      }),
-    );
-
-    if (response.stop_reason === "refusal") {
-      throw new ApiError("refused", "The AI declined to process this content. Try different source material.");
+  for (const target of queue) {
+    const started = Date.now();
+    try {
+      const result = await callProvider(target, {
+        system: req.system,
+        content: req.content,
+        schema: req.schema,
+        effort: req.effort ?? "medium",
+        maxTokens: req.maxTokens ?? 16000,
+      });
+      const parsed = parseOutput(req.schema, result.output);
+      cooldownUntil.delete(key(target));
+      console.info(
+        JSON.stringify({
+          evt: "ai_call",
+          task: req.task,
+          provider: target.provider,
+          model: result.model,
+          ms: Date.now() - started,
+          input_tokens: result.inputTokens,
+          output_tokens: result.outputTokens,
+          fallbacks: errors.length,
+        }),
+      );
+      return parsed;
+    } catch (err) {
+      if (!(err instanceof ProviderError)) throw err;
+      errors.push(err);
+      const cooldown = err.retryAfterMs ?? DEFAULT_COOLDOWN_MS[err.kind];
+      if (cooldown) cooldownUntil.set(key(target), Date.now() + cooldown);
+      console.warn(
+        JSON.stringify({ evt: "ai_fallback", task: req.task, provider: target.provider, model: target.model, kind: err.kind, msg: err.message }),
+      );
     }
-    if (response.stop_reason === "max_tokens") {
-      throw new ApiError("upstream_error", "The response was cut off. Try a shorter transcript or fewer variations.");
-    }
-    if (!response.parsed_output) {
-      throw new ApiError("upstream_error", "The AI returned an unexpected format. Please try again.");
-    }
-    return response.parsed_output as z.infer<S>;
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    if (err instanceof Anthropic.RateLimitError) {
-      throw new ApiError("rate_limited", "We’re getting a lot of requests right now. Please retry in a minute.");
-    }
-    if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-      throw new ApiError("not_configured", "The AI provider rejected the server’s credentials. Check ANTHROPIC_API_KEY.");
-    }
-    if (err instanceof Anthropic.BadRequestError) {
-      console.error("[ai] bad request", err.message);
-      throw new ApiError("upstream_error", "The AI request was rejected. Please try again with different input.");
-    }
-    if (err instanceof Anthropic.APIConnectionError) {
-      throw new ApiError("upstream_error", "Couldn’t reach the AI provider. Check your connection and retry.");
-    }
-    if (err instanceof Anthropic.APIError) {
-      throw new ApiError("upstream_error", `AI provider error (${err.status ?? "unknown"}). Please retry.`);
-    }
-    throw err;
   }
+
+  throw toApiError(errors);
+}
+
+function parseOutput<S extends z.ZodType>(schema: S, output: unknown): z.infer<S> {
+  let value = output;
+  if (typeof output === "string") {
+    const text = output.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+    try {
+      value = JSON.parse(text);
+    } catch {
+      throw new ProviderError("bad_output", "response was not valid JSON");
+    }
+  }
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new ProviderError("bad_output", "response did not match the schema");
+  return parsed.data;
+}
+
+function toApiError(errors: ProviderError[]): ApiError {
+  const kinds = new Set(errors.map((e) => e.kind));
+  if (kinds.size === 1 && kinds.has("rate_limited")) {
+    return new ApiError(
+      "rate_limited",
+      "Today’s free AI quota is used up on every configured provider. Try again in a little while, or add another free provider key (see .env.example).",
+    );
+  }
+  if (kinds.size === 1 && kinds.has("auth")) {
+    return new ApiError("not_configured", "The AI provider rejected the server’s credentials. Check the API keys in your environment.");
+  }
+  if (kinds.has("refused")) {
+    return new ApiError("refused", "The AI declined to process this content. Try different source material.");
+  }
+  if (kinds.has("truncated")) {
+    return new ApiError("upstream_error", "The response was cut off. Try a shorter transcript or fewer variations.");
+  }
+  if (kinds.has("bad_output")) {
+    return new ApiError("upstream_error", "The AI returned an unexpected format. Please try again.");
+  }
+  if (kinds.has("rate_limited")) {
+    return new ApiError("rate_limited", "The free AI providers are busy right now. Please retry in a minute.");
+  }
+  return new ApiError("upstream_error", "Couldn’t reach the AI provider. Check your connection and retry.");
 }
