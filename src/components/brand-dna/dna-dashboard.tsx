@@ -108,7 +108,7 @@ export function DnaDashboard({
             </div>
             <div className="rounded-2xl border border-line bg-surface/80 p-5 backdrop-blur">
               <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-faint">Personality</p>
-              <p className="mt-1 font-display text-[28px] italic leading-tight text-primary">{dna.personality}</p>
+              <p className="mt-1 font-display text-[28px] italic leading-tight text-wine">{dna.personality}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {dna.personalityTraits.map((t) => (
                   <Badge key={t} tone="green" className="px-3 py-1 text-[12px]">

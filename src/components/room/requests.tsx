@@ -29,12 +29,17 @@ export function Requests() {
       else setError(r.error.message);
     });
     // Opening requests clears "wants to connect" notifications.
-    requestJson("POST", "/api/notifications/read", { all: true }).then(() => me.refresh());
+    requestJson("POST", "/api/notifications/read", { kinds: ["room_like"] }).then(() => me.refresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function drop(userId: string, list: "received" | "sent") {
-    setData((d) => (d ? { ...d, [list]: (d[list] as { userId?: string; card?: { userId: string } }[]).filter((x) => (x.userId ?? x.card?.userId) !== userId) } as typeof d : d));
+    setData((d) => {
+      if (!d) return d;
+      return list === "received"
+        ? { ...d, received: d.received.filter((x) => x.card.userId !== userId) }
+        : { ...d, sent: d.sent.filter((x) => x.userId !== userId) };
+    });
   }
 
   async function respond(item: RequestItem, kind: "like" | "pass") {

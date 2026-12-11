@@ -105,7 +105,7 @@ export function Demo() {
         eyebrow="Interactive demo"
         title={
           <>
-            Watch one video become <span className="italic text-primary">a week of posts.</span>
+            Watch one video become <span className="italic text-wine">a week of posts.</span>
           </>
         }
         description="Pick a source and run it. These are hand-written samples from fictional creators, showing the kind of output Sagely aims for."
@@ -185,7 +185,7 @@ export function Demo() {
                     <Badge tone="green">{sample.analysis.tone}</Badge>
                     <Badge tone="neutral">For: {sample.analysis.targetAudience}</Badge>
                   </div>
-                  <blockquote className="border-l-2 border-sage pl-3 font-display text-[18px] italic leading-snug text-ink">
+                  <blockquote className="border-l-2 border-wine/60 pl-3 font-display text-[18px] italic leading-snug text-ink">
                     “{sample.analysis.quotes[0]}”
                   </blockquote>
                 </div>

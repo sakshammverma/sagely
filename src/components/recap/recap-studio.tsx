@@ -123,13 +123,15 @@ function SignedInStudio() {
   const existing = useMemo(() => list?.recaps.find((r) => r.weekStart === week) ?? null, [list, week]);
   const activity = useMemo(() => list?.activeWeeks.find((w) => w.weekStart === week) ?? null, [list, week]);
 
+  const existingId = existing?.id ?? null;
+
   // Load the stored recap for the selected week.
   useEffect(() => {
-    if (!existing) return;
+    if (!existingId) return;
     let alive = true;
     const t = setTimeout(() => {
       setLoadingRecap(true);
-      getJson<Payload & { owner: true }>(`/api/recaps/${existing.id}`).then((res) => {
+      getJson<Payload & { owner: true }>(`/api/recaps/${existingId}`).then((res) => {
         if (!alive) return;
         setLoadingRecap(false);
         if (res.ok) setPayload(res);
@@ -140,7 +142,7 @@ function SignedInStudio() {
       alive = false;
       clearTimeout(t);
     };
-  }, [existing, toast]);
+  }, [existingId, toast]);
 
   const shown = payload && existing && payload.recap.id === existing.id ? payload : null;
 
@@ -281,7 +283,6 @@ function RecapWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const cards = view === "owner" ? payload.cards : payload.publicCards;
-  const publicUrl = typeof window !== "undefined" ? `${window.location.origin}/r/${recap.id}` : `/r/${recap.id}`;
   const blockedReason = payload.privacy.profilePrivate
     ? "Your profile is private, so nobody else can open this recap."
     : !payload.privacy.recapsPublic
@@ -347,6 +348,7 @@ function RecapWorkspace({
   }
 
   async function copyLink() {
+    const publicUrl = `${window.location.origin}/r/${recap.id}`;
     try {
       await navigator.clipboard.writeText(publicUrl);
       toast("Public link copied.");

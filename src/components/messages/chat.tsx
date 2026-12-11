@@ -37,6 +37,10 @@ export function Chat() {
   const [showWhy, setShowWhy] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const cursor = useRef<string | null>(null);
+  const refreshMe = useRef(me.refresh);
+  useEffect(() => {
+    refreshMe.current = me.refresh;
+  }, [me.refresh]);
 
   const merge = useCallback((incoming: ChatMessage[]) => {
     if (!incoming.length) return;
@@ -56,9 +60,8 @@ export function Chat() {
       setOpen(r.open);
       setMessages(r.messages);
       cursor.current = r.messages[r.messages.length - 1]?.createdAt ?? new Date(0).toISOString();
-      me.refresh();
+      refreshMe.current();
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   // Poll for new messages while visible
@@ -71,11 +74,11 @@ export function Chat() {
       if (!r.open) setOpen(false);
       if (r.messages.length) {
         merge(r.messages);
-        me.refresh();
+        refreshMe.current();
       }
     }, 4000);
     return () => clearInterval(t);
-  }, [conv, open, id, merge, me]);
+  }, [conv, open, id, merge]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });

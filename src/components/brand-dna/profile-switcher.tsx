@@ -117,7 +117,7 @@ export function ProfileSwitcher({ active }: { active: BrandProfile }) {
             onClick={() => {
               setMenu(false);
               if (!multi) {
-                openUpgrade("Agency gives you up to 10 brand profiles, each with its own Brand DNA and performance data.");
+                openUpgrade("Creator gives you up to 10 brand profiles, each with its own Brand DNA and performance data.");
                 return;
               }
               if (atLimit) {
@@ -132,7 +132,7 @@ export function ProfileSwitcher({ active }: { active: BrandProfile }) {
             Add client profile
             {!multi ? (
               <span className="ml-auto rounded-full bg-accent px-1.5 text-[9.5px] font-semibold uppercase tracking-wide text-primary">
-                Agency
+                Creator
               </span>
             ) : null}
           </button>

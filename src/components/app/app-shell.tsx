@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, LogIn, LogOut, Menu, Plus, X } from "lucide-react";
+import { ChevronDown, LogIn, LogOut, Menu, Plus, Signpost, X } from "lucide-react";
 import { SagelyMark } from "@/components/ui/platform-icons";
 import { Progress } from "@/components/ui/primitives";
 import { LinkButton } from "@/components/ui/button";
@@ -14,11 +14,13 @@ import { cn } from "@/lib/utils";
 import { NAV_GROUPS, MOBILE_TABS, isActive, type NavItem } from "./nav";
 import { MeProvider, useMe } from "./me";
 import { UpgradeProvider, useUpgrade } from "./upgrade";
+import { TourProvider, useTour } from "./tour/product-tour";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <UpgradeProvider>
       <MeProvider>
+      <TourProvider>
       <div className="min-h-dvh bg-canvas">
         <WithPathname render={(p) => <Sidebar pathname={p} />} />
         <WithPathname render={(p) => <MobileTopBar pathname={p} />} />
@@ -30,6 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
         <WithPathname render={(p) => <MobileTabBar pathname={p} />} />
       </div>
+      </TourProvider>
       </MeProvider>
     </UpgradeProvider>
   );
@@ -82,6 +85,7 @@ function Sidebar({ pathname }: { pathname: string }) {
           className="w-full max-lg:size-11 max-lg:px-0"
           leading={<Plus className="size-4" />}
           aria-label="New repurpose"
+          data-tour="new-repurpose"
         >
           <span className="hidden lg:inline">New repurpose</span>
         </LinkButton>
@@ -98,10 +102,12 @@ function Sidebar({ pathname }: { pathname: string }) {
 
 function NavGroups({ pathname, onNavigate, mobile }: { pathname: string; onNavigate?: () => void; mobile?: boolean }) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const tour = useTour();
   return (
     <div className="space-y-1">
       {NAV_GROUPS.map((g, i) => {
-        const closed = collapsed[g.id] && !g.items.some((it) => isActive(pathname, it.href));
+        // Every group opens while the tour runs, so each stop has something to point at.
+        const closed = !tour.active && collapsed[g.id] && !g.items.some((it) => isActive(pathname, it.href));
         return (
           <div key={g.id}>
             {i > 0 ? <div className={cn("my-2 h-px bg-line", !mobile && "lg:hidden max-lg:mx-2")} /> : null}
@@ -118,7 +124,7 @@ function NavGroups({ pathname, onNavigate, mobile }: { pathname: string; onNavig
               <ChevronDown className={cn("size-3.5 transition-transform", closed && "-rotate-90")} />
             </button>
             <div className={cn(closed && (mobile ? "hidden" : "lg:hidden"))}>
-              <NavList items={g.items} pathname={pathname} onNavigate={onNavigate} />
+              <NavList items={g.items} pathname={pathname} onNavigate={onNavigate} tourable={!mobile} />
             </div>
           </div>
         );
@@ -127,7 +133,17 @@ function NavGroups({ pathname, onNavigate, mobile }: { pathname: string; onNavig
   );
 }
 
-function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: string; onNavigate?: () => void }) {
+function NavList({
+  items,
+  pathname,
+  onNavigate,
+  tourable,
+}: {
+  items: NavItem[];
+  pathname: string;
+  onNavigate?: () => void;
+  tourable?: boolean;
+}) {
   const me = useMe();
   return (
     <ul className="space-y-0.5">
@@ -142,6 +158,7 @@ function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: 
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               title={item.label}
+              data-tour={tourable ? item.href : undefined}
               className={cn(
                 "group relative flex h-10 items-center gap-3 rounded-xl px-3 text-[13.5px] font-medium transition-colors duration-200",
                 "max-lg:justify-center max-lg:px-0",
@@ -215,11 +232,44 @@ function UsageMeter({ compact }: { compact?: boolean }) {
 function SidebarFooter() {
   return (
     <div className="space-y-3 border-t border-line p-3.5 lg:p-4">
-      <div className="hidden lg:block">
+      <TourLauncher />
+      <div className="hidden lg:block" data-tour="usage-meter">
         <UsageMeter />
       </div>
       <AccountRow />
     </div>
+  );
+}
+
+function TourLauncher({ onBeforeStart, mobile }: { onBeforeStart?: () => void; mobile?: boolean }) {
+  const { start } = useTour();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        onBeforeStart?.();
+        // Let a closing drawer finish sliding away before the tour takes over.
+        window.setTimeout(() => start(0), onBeforeStart ? 320 : 0);
+      }}
+      title="Product tour (?)"
+      aria-label="Start the product tour"
+      className={cn(
+        "group relative flex h-10 w-full items-center gap-3 overflow-hidden rounded-xl border border-dashed border-line-strong px-3 text-[13px] font-medium text-ink-soft transition",
+        "hover:border-solid hover:border-sage-soft hover:bg-accent-soft hover:text-primary",
+        !mobile && "max-lg:mx-auto max-lg:size-11 max-lg:justify-center max-lg:px-0",
+      )}
+    >
+      <Signpost className="size-[17px] shrink-0 text-sage transition group-hover:text-primary" />
+      <span className={cn(!mobile && "max-lg:hidden")}>Product tour</span>
+      <kbd
+        className={cn(
+          "ml-auto rounded-[5px] border border-line-strong bg-surface px-1.5 font-sans text-[10.5px] leading-[18px] text-muted shadow-[0_1px_0_var(--color-line-strong)]",
+          mobile ? "hidden" : "max-lg:hidden",
+        )}
+      >
+        ?
+      </kbd>
+    </button>
   );
 }
 
@@ -345,6 +395,7 @@ function MobileTopBar({ pathname }: { pathname: string }) {
           <NavGroups pathname={pathname} onNavigate={() => setOpen(false)} mobile />
         </nav>
         <div className="space-y-3 border-t border-line p-4 [&_span]:!inline [&_a]:!justify-start [&_div]:!flex-row">
+          <TourLauncher mobile onBeforeStart={() => setOpen(false)} />
           <UsageMeter compact />
           <AccountRow onNavigate={() => setOpen(false)} />
         </div>
@@ -368,6 +419,7 @@ function MobileTabBar({ pathname }: { pathname: string }) {
                 <Link
                   href="/app/create"
                   aria-label="Create post"
+                  data-tour="tab:create"
                   className="-mt-6 grid size-[52px] place-items-center rounded-2xl bg-primary text-surface shadow-lift transition active:scale-95"
                 >
                   <Plus className="size-6" />
@@ -382,6 +434,7 @@ function MobileTabBar({ pathname }: { pathname: string }) {
             <li key={t.href}>
               <Link
                 href={t.href}
+                data-tour={`tab:${t.href}`}
                 className={cn(
                   "flex flex-col items-center gap-1 text-[10.5px] font-medium",
                   active ? "text-primary" : "text-muted",

@@ -9,6 +9,7 @@ import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
+  { href: "/explore", label: "Explore" },
   { href: "#how", label: "How it works" },
   { href: "#demo", label: "Demo" },
   { href: "#brand-dna", label: "Brand DNA" },
@@ -62,7 +63,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <LinkButton href="/app" variant="ghost" size="sm">
+          <LinkButton href="/sign-in" variant="ghost" size="sm">
             Sign in
           </LinkButton>
           <LinkButton href="/app/create" size="sm">

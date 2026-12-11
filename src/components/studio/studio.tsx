@@ -319,7 +319,7 @@ export function Studio({
             <FlaskConical className="mt-0.5 size-4 shrink-0 text-warn" />
             <span>
               <span className="font-medium text-ink">AI generation isn’t configured on this deployment.</span> You can explore
-              the pre-written samples. Add <code className="rounded bg-surface px-1 font-mono text-[12px]">ANTHROPIC_API_KEY</code>{" "}
+              the pre-written samples. Add a free <code className="rounded bg-surface px-1 font-mono text-[12px]">GEMINI_API_KEY</code>{" "}
               on the server to generate real posts.
             </span>
           </p>

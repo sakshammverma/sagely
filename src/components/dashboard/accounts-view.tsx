@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, ArrowRight, Check, Copy, Minus, Unplug, X as XMark } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Badge, Card, Skeleton } from "@/components/ui/primitives";
 import { InstagramIcon, LinkedInIcon, XIcon, YouTubeIcon } from "@/components/ui/platform-icons";
 import { useToast } from "@/components/ui/toast";
@@ -51,7 +51,9 @@ export function AccountsView() {
       // Async so the state update isn't synchronous inside the effect body.
       queueMicrotask(() => setError(ERRORS[reason] ?? `LinkedIn sign-in failed (${reason || "unknown error"}).`));
     }
-    router.replace("/app/accounts", { scroll: false });
+    const next = params.get("next");
+    const goBack = status === "connected" && next && /^\/app(\/[a-z0-9-]*)*$/.test(next);
+    router.replace(goBack ? next : "/app/accounts", { scroll: false });
   }, [params, hydrated, router, toast]);
 
   const linkedin = profile?.linkedin ?? null;
@@ -135,10 +137,11 @@ export function AccountsView() {
                 </Button>
               </div>
             ) : caps.linkedin ? (
-              <a href="/api/auth/linkedin/start" className="inline-flex">
-                <Button leading={<LinkedInIcon className="size-4" />} tabIndex={-1}>
-                  Connect LinkedIn
-                </Button>
+              // Full navigation (not <Link>): the OAuth flow leaves the app.
+              // eslint-disable-next-line @next/next/no-html-link-for-pages
+              <a href="/api/auth/linkedin/start" className={buttonClass()}>
+                <LinkedInIcon className="size-4" />
+                Connect LinkedIn
               </a>
             ) : (
               <SetupSteps
@@ -203,7 +206,9 @@ export function AccountsView() {
               : {
                   label: "Automatic transcripts",
                   state: "no",
-                  detail: "No transcript provider configured — paste text or upload a caption file (.srt, .vtt, .txt)",
+                  detail: caps?.audioTranscription
+                    ? "Paste text, upload captions (.srt, .vtt, .txt), or upload the audio/video to transcribe it"
+                    : "No transcript provider configured — paste text or upload a caption file (.srt, .vtt, .txt)",
                 },
             { label: "Private or age-restricted videos", state: "no", detail: "We’ll tell you clearly when a video can’t be read" },
           ]}

@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Info, Plus, Send, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/interactive";
 import { Badge, Card, EmptyState, Input, Label, Skeleton } from "@/components/ui/primitives";
 import { TargetIcon } from "@/components/ui/platform-icons";
@@ -38,7 +39,10 @@ export function CalendarView() {
   const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() });
   const [plan, setPlan] = useState<PlanPostInitial | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
+  const [openDay, setOpenDay] = useState<Date | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const toast = useToast();
 
   const entriesByDay = useMemo(() => {
     const map = new Map<string, Entry[]>();
@@ -71,7 +75,9 @@ export function CalendarView() {
     if (!p) return;
     const old = new Date(p.date);
     const next = new Date(day.getFullYear(), day.getMonth(), day.getDate(), old.getHours(), old.getMinutes());
+    if (next.getTime() === old.getTime()) return;
     workspace.movePlanned(p.id, next.toISOString());
+    toast(`Moved to ${dayLabel(next)}`);
   };
 
   return (
@@ -96,8 +102,16 @@ export function CalendarView() {
 
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
-          <h2 className="font-display text-[24px] leading-none sm:text-[28px]">{monthLabel}</h2>
-          <div className="flex items-center gap-1">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            aria-live="polite"
+            className="min-w-0 font-display text-[24px] leading-none focus:outline-none sm:text-[28px]"
+          >
+            {/* The server may be in another time zone or language. */}
+            {hydrated ? monthLabel : "\u00a0"}
+          </h2>
+          <div className="flex shrink-0 items-center gap-1">
             <Button
               variant="ghost"
               size="sm"
@@ -140,7 +154,10 @@ export function CalendarView() {
                         e.preventDefault();
                         setDragOver(k);
                       }}
-                      onDragLeave={() => setDragOver((v) => (v === k ? null : v))}
+                      onDragLeave={(e) => {
+                        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                        setDragOver((v) => (v === k ? null : v));
+                      }}
                       onDrop={(e) => {
                         e.preventDefault();
                         setDragOver(null);
@@ -157,6 +174,7 @@ export function CalendarView() {
                     >
                       <div className="flex items-center justify-between px-1 pb-1">
                         <span
+                          aria-current={isToday ? "date" : undefined}
                           className={cn(
                             "grid size-7 place-items-center rounded-full text-[12.5px] tabular-nums",
                             isToday ? "bg-primary font-semibold text-surface" : inMonth ? "text-ink" : "text-faint",
@@ -166,9 +184,9 @@ export function CalendarView() {
                         </span>
                         <button
                           type="button"
-                          aria-label={`Plan a post on ${d.toDateString()}`}
+                          aria-label={`Plan a post on ${dayLabel(d)}`}
                           onClick={() => setPlan({ date: d })}
-                          className="grid size-6 place-items-center rounded-md text-muted opacity-0 transition hover:bg-cream hover:text-ink focus:opacity-100 group-hover:opacity-100"
+                          className="grid size-7 place-items-center rounded-md text-muted opacity-0 transition hover:bg-cream hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:size-8 pointer-coarse:opacity-100"
                         >
                           <Plus className="size-3.5" />
                         </button>
@@ -178,7 +196,14 @@ export function CalendarView() {
                           <EntryChip key={e.id} e={e} onClick={() => setSelected(e)} />
                         ))}
                         {list.length > 3 ? (
-                          <p className="px-1.5 text-[11px] text-muted">+{list.length - 3} more</p>
+                          <button
+                            type="button"
+                            onClick={() => setOpenDay(d)}
+                            aria-label={`Show all ${list.length} posts on ${dayLabel(d)}`}
+                            className="flex min-h-6 w-full items-center rounded-lg px-1.5 text-left text-[11.5px] font-medium text-primary transition hover:bg-cream pointer-coarse:min-h-8"
+                          >
+                            +{list.length - 3} more
+                          </button>
                         ) : null}
                       </div>
                     </div>
@@ -226,13 +251,59 @@ export function CalendarView() {
         <span className="inline-flex items-center gap-1.5">
           <span className="size-2.5 rounded-full bg-sage" /> Published (logged)
         </span>
-        <span className="hidden md:inline">Drag planned posts between days to reschedule.</span>
+        <span className="hidden md:inline">Drag a planned post to another day, or open it to pick a new time.</span>
       </div>
 
       <PlanPostDialog open={!!plan} onClose={() => setPlan(null)} initial={plan ?? undefined} allowPickFromLibrary />
-      <EntryDialog entry={selected} onClose={() => setSelected(null)} />
+      <Dialog open={!!openDay} onClose={() => setOpenDay(null)} title={openDay ? dayLabel(openDay) : "Posts"}>
+        {openDay ? (
+          <>
+            <ul className="space-y-1.5">
+              {(entriesByDay.get(dayKey(openDay)) ?? []).map((e) => (
+                <li key={e.id}>
+                  <EntryChip
+                    e={e}
+                    large
+                    onClick={() => {
+                      setOpenDay(null);
+                      setSelected(e);
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex justify-end">
+              <Button
+                variant="secondary"
+                size="sm"
+                leading={<Plus className="size-3.5" />}
+                onClick={() => {
+                  setPlan({ date: openDay });
+                  setOpenDay(null);
+                }}
+              >
+                Plan a post
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </Dialog>
+      <EntryDialog
+        entry={selected}
+        onClose={() => setSelected(null)}
+        onRemoved={() => {
+          toast("Removed from calendar");
+          setSelected(null);
+          // The chip that opened the dialog is gone, so focus would fall back to the top of the page.
+          requestAnimationFrame(() => heading.current?.focus());
+        }}
+      />
     </>
   );
+}
+
+function dayLabel(d: Date) {
+  return d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 
 function EntryChip({ e, onClick, large }: { e: Entry; onClick: () => void; large?: boolean }) {
@@ -249,7 +320,7 @@ function EntryChip({ e, onClick, large }: { e: Entry; onClick: () => void; large
       onClick={onClick}
       className={cn(
         "flex w-full items-center gap-1.5 rounded-lg px-1.5 text-left transition",
-        large ? "py-2 text-[13px]" : "py-1 text-[11.5px]",
+        large ? "py-2 text-[13px]" : "min-h-6 py-1 text-[11.5px] pointer-coarse:min-h-8",
         e.kind === "planned"
           ? "border border-primary/25 bg-surface text-ink hover:border-primary/50 hover:shadow-soft"
           : "bg-accent text-primary-deep hover:bg-[#d1ddcc]",
@@ -257,15 +328,25 @@ function EntryChip({ e, onClick, large }: { e: Entry; onClick: () => void; large
       )}
       title={text}
     >
-      <TargetIcon platform={e.kind === "planned" ? e.post.platform : e.post.platform} className="size-3 shrink-0" />
+      <TargetIcon platform={e.post.platform} className="size-3 shrink-0" />
+      <span className="sr-only">
+        {e.kind === "planned" ? "Planned" : "Published"} on {e.post.platform === "x" ? "X" : "LinkedIn"},
+      </span>
       <span className="shrink-0 tabular-nums text-muted">{time}</span>
-      <span className="truncate">{text.split("\n")[0]}</span>
+      <span className="min-w-0 truncate">{text.split("\n")[0]}</span>
     </button>
   );
 }
 
-function EntryDialog({ entry, onClose }: { entry: Entry | null; onClose: () => void }) {
-  const toast = useToast();
+function EntryDialog({
+  entry,
+  onClose,
+  onRemoved,
+}: {
+  entry: Entry | null;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
   return (
     <Dialog
       open={!!entry}
@@ -288,10 +369,7 @@ function EntryDialog({ entry, onClose }: { entry: Entry | null; onClose: () => v
           key={entry.id}
           entry={entry}
           onClose={onClose}
-          onRemoved={() => {
-            toast("Removed from calendar");
-            onClose();
-          }}
+          onRemoved={onRemoved}
         />
       ) : null}
     </Dialog>
@@ -301,7 +379,18 @@ function EntryDialog({ entry, onClose }: { entry: Entry | null; onClose: () => v
 function EntryBody({ entry, onClose, onRemoved }: { entry: Entry; onClose: () => void; onRemoved: () => void }) {
   const toast = useToast();
   const [when, setWhen] = useState(toLocalInput(entry.date));
+  const [invalid, setInvalid] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const text = entry.kind === "planned" ? entry.post.text : entry.post.content;
+
+  const reschedule = (e: React.FormEvent) => {
+    e.preventDefault();
+    const d = new Date(when);
+    if (Number.isNaN(d.getTime())) return setInvalid(true);
+    workspace.movePlanned(entry.id, d.toISOString());
+    toast(`Rescheduled for ${d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`);
+    onClose();
+  };
 
   return (
     <div className="space-y-4">
@@ -311,38 +400,41 @@ function EntryBody({ entry, onClose, onRemoved }: { entry: Entry; onClose: () =>
           {entry.kind === "planned" ? "Planned — not published" : "Logged as published"}
         </Badge>
       </div>
-      <p className="thin-scroll max-h-72 overflow-y-auto whitespace-pre-line rounded-2xl border border-line bg-canvas/60 p-4 text-[13.5px] leading-relaxed">
+      <p className="thin-scroll max-h-72 overflow-y-auto whitespace-pre-line break-words rounded-2xl border border-line bg-canvas/60 p-4 text-[13.5px] leading-relaxed">
         {text}
       </p>
       {entry.kind === "planned" ? (
         <>
-          <div>
+          <form onSubmit={reschedule} noValidate>
             <Label htmlFor="resched">Reschedule</Label>
             <div className="flex gap-2">
-              <Input id="resched" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  const d = new Date(when);
-                  if (Number.isNaN(d.getTime())) return;
-                  workspace.movePlanned(entry.id, d.toISOString());
-                  toast("Rescheduled");
-                  onClose();
+              <Input
+                id="resched"
+                type="datetime-local"
+                value={when}
+                onChange={(e) => {
+                  setWhen(e.target.value);
+                  setInvalid(false);
                 }}
-              >
+                aria-invalid={invalid}
+                aria-describedby={invalid ? "resched-error" : undefined}
+              />
+              <Button type="submit" variant="secondary">
                 Save
               </Button>
             </div>
-          </div>
+            {invalid ? (
+              <p id="resched-error" role="alert" className="mt-1.5 text-[12.5px] text-danger">
+                Enter a full date and time.
+              </p>
+            ) : null}
+          </form>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
             <Button
               variant="ghost"
               size="sm"
               leading={<Trash2 className="size-3.5" />}
-              onClick={() => {
-                workspace.removePlanned(entry.id);
-                onRemoved();
-              }}
+              onClick={() => setConfirming(true)}
             >
               Remove
             </Button>
@@ -352,8 +444,23 @@ function EntryBody({ entry, onClose, onRemoved }: { entry: Entry; onClose: () =>
           </div>
           <p className="flex items-start gap-2 text-[12px] leading-relaxed text-muted">
             <Send className="mt-0.5 size-3.5 shrink-0" />
-            After you post it, log it from the Content Library or Performance page to track how it does.
+            After you post it, log it from your Post Library or the Performance page to track how it does.
           </p>
+          <ConfirmDialog
+            open={confirming}
+            title="Remove this post?"
+            description={
+              entry.post.creationId
+                ? "It comes off your calendar. The draft stays in your Post Library."
+                : "It comes off your calendar and its text is deleted. This can’t be undone."
+            }
+            confirmLabel="Remove"
+            onConfirm={() => {
+              workspace.removePlanned(entry.id);
+              onRemoved();
+            }}
+            onClose={() => setConfirming(false)}
+          />
         </>
       ) : (
         <div className="flex justify-end">

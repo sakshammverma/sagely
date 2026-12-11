@@ -230,25 +230,6 @@
     transform: none;
   }
 }
-@keyframes tour-chip {
-  from {
-    opacity: 0;
-    scale: 0.8;
-  }
-  to {
-    opacity: 1;
-    scale: 1;
-  }
-}
-@keyframes tour-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
 @keyframes tour-pulse {
   0% {
     opacity: 0.85;
@@ -258,16 +239,6 @@
   100% {
     opacity: 0;
     transform: scale(1.08);
-  }
-}
-@keyframes tour-ring {
-  0% {
-    opacity: 0.8;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(2.4);
   }
 }
 @keyframes tour-pop {
@@ -281,11 +252,6 @@
   }
   100% {
     transform: scale(1);
-  }
-}
-@keyframes tour-marquee {
-  to {
-    transform: translateX(-50%);
   }
 }
 

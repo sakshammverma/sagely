@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -19,12 +19,23 @@ import { Button, LinkButton } from "@/components/ui/button";
 import { Badge, Card, CardHeader, EmptyState, Progress, Skeleton } from "@/components/ui/primitives";
 import { SourceIcon, TargetIcon, sourceLabel } from "@/components/ui/platform-icons";
 import { SourceThumb } from "@/components/dashboard/source-thumb";
+import { FeedSnapshot } from "@/components/dashboard/feed-snapshot";
 import { compactNumber } from "@/components/dashboard/helpers";
 import { engagementRate } from "@/lib/intelligence";
 import { describeSource, detectSource } from "@/lib/platforms";
 import { getPlan } from "@/lib/plans";
 import { useActiveProfile, useHydrated, useWorkspace } from "@/lib/store";
 import { cn, formatRelative } from "@/lib/utils";
+
+/** Current time rounded to the minute — stable across renders within a minute. */
+const noopSubscribe = () => () => {};
+function useNowMinute() {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => Math.floor(Date.now() / 60000) * 60000,
+    () => 0,
+  );
+}
 
 function greeting() {
   const h = new Date().getHours();
@@ -53,7 +64,7 @@ export default function HomePage() {
           hydrated ? (
             <>
               {greeting()}
-              {name ? <span className="italic text-primary">, {name}</span> : null}.
+              {name ? <span className="italic text-wine">, {name}</span> : null}.
             </>
           ) : (
             <span className="opacity-0">Welcome</span>
@@ -68,6 +79,8 @@ export default function HomePage() {
       />
 
       <QuickRepurpose />
+
+      <FeedSnapshot />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
@@ -315,7 +328,7 @@ function BrandDnaCard() {
             <Skeleton className="mt-2 h-3.5 w-4/5" />
           ) : ready && profile?.dna ? (
             <>
-              <p className="mt-1 font-display text-[19px] italic leading-snug text-primary">{profile.dna.personality}</p>
+              <p className="mt-1 font-display text-[19px] italic leading-snug text-wine">{profile.dna.personality}</p>
               <p className="mt-1 text-[12.5px] text-muted">
                 {profile.name} · {profile.samples.length} sample{profile.samples.length === 1 ? "" : "s"} · v
                 {profile.dnaVersion}
@@ -347,13 +360,13 @@ function BrandDnaCard() {
 function UpcomingCard() {
   const ws = useWorkspace();
   const hydrated = useHydrated();
+  const now = useNowMinute();
   const upcoming = useMemo(() => {
-    const now = Date.now();
     return [...ws.planned]
       .filter((p) => new Date(p.date).getTime() >= now - 60 * 60 * 1000)
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(0, 4);
-  }, [ws.planned]);
+  }, [ws.planned, now]);
 
   return (
     <Card>

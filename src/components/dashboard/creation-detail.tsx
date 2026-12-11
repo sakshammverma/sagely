@@ -281,7 +281,7 @@ function Detail({ c }: { c: SavedCreation }) {
                   <div>
                     <p className="text-[12px] text-muted">Quotable lines</p>
                     {c.analysis.quotes.map((q) => (
-                      <blockquote key={q} className="mt-1.5 border-l-2 border-sage pl-3 font-display text-[16px] italic leading-snug">
+                      <blockquote key={q} className="mt-1.5 border-l-2 border-wine/60 pl-3 font-display text-[16px] italic leading-snug">
                         {q}
                       </blockquote>
                     ))}

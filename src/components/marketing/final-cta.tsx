@@ -20,9 +20,10 @@ export function FinalCta() {
               aria-hidden
             />
             <div className="pointer-events-none absolute -bottom-40 left-1/2 size-[520px] -translate-x-1/2 rounded-full bg-sage/25 blur-3xl" aria-hidden />
+            <div className="pointer-events-none absolute -right-32 -top-40 size-[420px] rounded-full bg-wine/45 blur-3xl" aria-hidden />
             <div className="relative mx-auto max-w-2xl">
               <h2 className="font-display text-[44px] leading-[1.02] tracking-[-0.02em] text-[#fbfaf5] sm:text-[64px]">
-                Your next video is <span className="italic text-[#dce6d8]">already</span> a week of posts.
+                Your next video is <span className="italic text-wine-rose">already</span> a week of posts.
               </h2>
               <p className="mx-auto mt-5 max-w-lg text-[16px] leading-relaxed text-sage-soft">
                 Paste a link and get your first draft in under a minute. Free, no credit card.

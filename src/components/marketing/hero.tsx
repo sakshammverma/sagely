@@ -19,7 +19,7 @@ export function Hero() {
             href="#brand-dna"
             className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 py-1 pl-1 pr-3.5 text-[12.5px] font-medium text-ink-soft shadow-soft backdrop-blur transition hover:border-line-strong"
           >
-            <span className="rounded-full bg-primary px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#fbfaf5]">
+            <span className="rounded-full bg-wine px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-[#fbfaf5]">
               New
             </span>
             Brand DNA: every post, written in your voice
@@ -30,7 +30,7 @@ export function Hero() {
           >
             One video.
             <br />
-            <span className="italic text-primary">Endless</span> content possibilities.
+            <span className="italic text-wine">Endless</span> content possibilities.
           </h1>
 
           <p className="mt-6 max-w-[620px] animate-fade-up text-[17px] leading-relaxed text-muted [animation-delay:160ms] sm:text-[19px]">

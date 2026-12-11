@@ -145,7 +145,7 @@ function PlanSection() {
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-medium">Preview plans</p>
             <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
-              Billing isn’t live yet — switch plans locally to preview Pro and Agency features. No charge, nothing
+              Billing isn’t live yet — switch plans locally to preview Pro and Creator features. No charge, nothing
               leaves this device.
             </p>
             <Segmented
@@ -168,7 +168,8 @@ function PlanSection() {
 /* ── Integrations ─────────────────────────────────────────── */
 
 const INTEGRATIONS: { key: keyof Capabilities; label: string; hint: string }[] = [
-  { key: "ai", label: "AI generation", hint: "ANTHROPIC_API_KEY" },
+  { key: "ai", label: "AI generation", hint: "GEMINI_API_KEY / GROQ_API_KEY (free)" },
+  { key: "audioTranscription", label: "Audio & video transcription", hint: "GROQ_API_KEY (free)" },
   { key: "transcripts", label: "Automatic transcripts", hint: "TRANSCRIPT_PROVIDER_URL" },
   { key: "instagramMetadata", label: "Instagram metadata", hint: "META_OEMBED_ACCESS_TOKEN" },
   { key: "linkedin", label: "LinkedIn sign-in", hint: "LINKEDIN_CLIENT_ID / SECRET" },

@@ -24,7 +24,6 @@ import {
   ArrowUpRight,
   BookmarkCheck,
   Check,
-  Clock3,
   Compass,
   Fingerprint,
   Sparkles,
@@ -341,9 +340,9 @@ function TourOverlay({
 
   // The arrow takes the colour of whatever part of the card it touches.
   if (arrow) {
-    const artH = mobile ? 108 : 138;
+    const artH = mobile ? BANNER_H.compact : BANNER_H.stop;
     const onArt = arrow.side === "top" || (arrow.side === "left" && arrow.offset < artH);
-    arrow.color = onArt && stop ? TONES[stop.tone].arrow : arrow.side === "bottom" ? "#fbf8f1" : "#fffefa";
+    arrow.color = onArt && stop ? TONES[stop.tone] : arrow.side === "bottom" ? "#fbf8f1" : "#fffefa";
   }
 
   const spotStyle: CSSProperties = spot
@@ -394,7 +393,7 @@ function TourOverlay({
         onKeyDown={trapTab}
         style={cardStyle}
         className={cn(
-          "fixed flex flex-col rounded-[24px] border border-white/60 bg-surface text-ink",
+          "fixed flex flex-col rounded-[24px] bg-surface text-ink ring-1 ring-black/[0.06]",
           "shadow-[0_2px_6px_rgb(20_25_21/0.08),0_40px_90px_-30px_rgb(20_25_21/0.55)]",
           "transition-[top,left,bottom,width] duration-500 ease-[var(--ease-out-soft)]",
         )}
@@ -402,7 +401,7 @@ function TourOverlay({
         {arrow ? <Arrow {...arrow} /> : null}
         <div key={step} className="thin-scroll flex min-h-0 flex-1 animate-[tour-in_0.45s_var(--ease-out-soft)_both] flex-col overflow-y-auto rounded-[24px]">
           {step === 0 ? (
-            <IntroCard onStart={next} onLater={() => exit("dismissed")} compact={mobile} />
+            <IntroCard onStart={next} onLater={() => exit("dismissed")} />
           ) : step === LAST ? (
             <OutroCard
               onBack={back}
@@ -441,76 +440,86 @@ function Arrow({ side, offset, color }: { side: "left" | "top" | "bottom"; offse
       aria-hidden
       style={style}
       className={cn(
-        "absolute z-10 size-3.5 rotate-45 border-white/60 transition-[top,left,background-color] duration-500 ease-[var(--ease-out-soft)]",
-        side === "left" && "border-b border-l",
-        side === "top" && "border-l border-t",
-        side === "bottom" && "border-b border-r",
+        "absolute z-10 size-3.5 rotate-45 rounded-[2px] transition-[top,left,background-color] duration-500 ease-[var(--ease-out-soft)]",
       )}
     />
   );
 }
 
-/* ── Header art ───────────────────────────────────────────── */
+/* ── Banner ───────────────────────────────────────────────── */
 
-const TONES: Record<TourTone, { bg: string; glow: string; arrow: string }> = {
-  forest: { bg: "linear-gradient(135deg,#22392b 0%,#355b45 48%,#6b9274 100%)", glow: "#a9bfa9", arrow: "#2d4c3a" },
-  wine: { bg: "linear-gradient(135deg,#3e111b 0%,#7b2435 52%,#b06877 100%)", glow: "#e6b6bf", arrow: "#5a1a28" },
-  sage: { bg: "linear-gradient(135deg,#3f5c45 0%,#6c8b70 50%,#a9bfa9 100%)", glow: "#e9efe5", arrow: "#55735b" },
-  slate: { bg: "linear-gradient(135deg,#25374a 0%,#4f6b84 52%,#8aa1b4 100%)", glow: "#cfdbe5", arrow: "#3a5167" },
+/** Flat, deep tones from the brand palette. Structure comes from hairlines, not effects. */
+const TONES: Record<TourTone, string> = {
+  forest: "#243a2e",
+  wine: "#4b1a24",
+  sage: "#33493a",
+  slate: "#263a4c",
 };
 
-function Art({
+const BANNER_H = { stop: 156, compact: 116 };
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+function Banner({
   tone,
-  className,
+  label,
+  onClose,
+  wide,
   children,
 }: {
   tone: TourTone;
-  className?: string;
+  label: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
   children: ReactNode;
 }) {
-  const t = TONES[tone];
   return (
-    <div
-      className={cn("relative isolate shrink-0 overflow-hidden rounded-t-[23px] text-[#fbfaf5]", className)}
-      style={{ background: t.bg }}
-    >
-      {/* paper grain */}
-      <div
-        aria-hidden
-        className="absolute inset-0 -z-10 opacity-70"
-        style={{
-          backgroundImage: "radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.13) 1px, transparent 0)",
-          backgroundSize: "18px 18px",
-          maskImage: "linear-gradient(115deg, transparent 10%, black 70%)",
-        }}
-      />
-      {/* glow */}
-      <div
-        aria-hidden
-        className="absolute -right-16 -top-20 -z-10 size-64 rounded-full opacity-40 blur-3xl"
-        style={{ background: t.glow }}
-      />
-      {/* sheen */}
-      <div aria-hidden className="absolute inset-x-0 top-0 -z-10 h-px bg-white/30" />
+    <div className="relative shrink-0 overflow-hidden rounded-t-[24px] text-[#f5f1e8]" style={{ backgroundColor: TONES[tone] }}>
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/[0.12]" />
+      <div className={cn("flex h-11 items-center justify-between gap-3 border-b border-white/[0.08] pl-5 pr-2", wide ? "sm:pl-8" : "sm:pl-6")}>
+        <span className="flex min-w-0 items-center truncate text-[10.5px] font-medium uppercase tracking-[0.2em] text-white/50">
+          {label}
+        </span>
+        <CloseButton onClick={onClose} />
+      </div>
       {children}
     </div>
   );
 }
 
-function Chip({ children, i, className }: { children: ReactNode; i: number; className?: string }) {
+/** Evenly divided cells separated by hairline rules. */
+function SpecRow({ items, wide }: { items: ReactNode[]; wide?: boolean }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#fffefa]/95 px-2.5 py-1 text-[11px] font-medium text-ink shadow-[0_6px_16px_-6px_rgb(0_0_0/0.35)] ring-1 ring-black/5",
-        className,
-      )}
-      style={{
-        animation: `tour-chip 0.6s var(--ease-out-soft) ${120 + i * 70}ms both, tour-float ${6 + (i % 3)}s ease-in-out ${i * 0.4}s infinite`,
-        rotate: `${i % 2 ? 2 : -2}deg`,
-      }}
-    >
-      <span className="size-1.5 rounded-full bg-sage" aria-hidden />
-      {children}
+    <div className="flex h-9 items-stretch overflow-hidden border-t border-white/[0.08]">
+      {items.map((it, i) => (
+        <span
+          key={i}
+          className={cn(
+            "flex min-w-0 flex-1 basis-0 items-center gap-1.5 overflow-hidden whitespace-nowrap px-3.5 text-[11.5px] text-white/60",
+            i === 0 ? (wide ? "pl-5 sm:pl-8" : "pl-5 sm:pl-6") : "border-l border-white/[0.08]",
+          )}
+        >
+          {typeof it === "string" ? <span className="truncate">{it}</span> : it}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Large serif numeral with a small total, e.g. 04/13. */
+function Numeral({ n, of }: { n: number; of: number }) {
+  return (
+    <span className="flex items-start gap-1 leading-none" aria-hidden>
+      <span className="font-display text-[54px] leading-[0.78] tracking-[-0.02em] text-white tabular-nums">{pad2(n)}</span>
+      <span className="text-[11px] font-medium tabular-nums text-white/40">/{pad2(of)}</span>
+    </span>
+  );
+}
+
+function IconTile({ icon: Icon }: { icon: TourStop["icon"] }) {
+  return (
+    <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/[0.14] bg-white/[0.05] text-white">
+      <Icon className="size-5" strokeWidth={1.6} />
     </span>
   );
 }
@@ -536,35 +545,33 @@ function StopCard({
   onJump: (s: number) => void;
   onCta: () => void;
 }) {
-  const Icon = stop.icon;
   const chapterIndex = CHAPTERS.findIndex((c) => c.id === stop.chapter);
   return (
     <>
-      <Art tone={stop.tone} className={compact ? "h-[108px]" : "h-[138px]"}>
-        <Icon aria-hidden className="absolute -bottom-8 -left-6 -z-10 size-40 text-white/[0.07]" strokeWidth={1.25} />
-        <div className="flex h-full items-end justify-between gap-3 p-4 sm:p-5">
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15 shadow-[inset_0_1px_0_rgb(255_255_255/0.35),0_10px_24px_-10px_rgb(0_0_0/0.5)] ring-1 ring-white/25 backdrop-blur-md">
-            <Icon className="size-[22px]" strokeWidth={1.75} />
+      <Banner
+        tone={stop.tone}
+        onClose={onSkip}
+        label={
+          chapterIndex >= 0 ? (
+            <>
+              Chapter {pad2(chapterIndex + 1)}
+              <span className="mx-2 text-white/25">/</span>
+              {stop.chapter}
+            </>
+          ) : (
+            stop.chapter
+          )
+        }
+      >
+        <div className={cn("flex items-end justify-between gap-4 px-5 sm:px-6", compact ? "py-3.5" : "py-4")}>
+          <IconTile icon={stop.icon} />
+          <Numeral n={step} of={TOUR_STOPS.length} />
+          <span className="sr-only">
+            Step {step} of {TOUR_STOPS.length}
           </span>
-          <div
-            className={cn(
-              "flex flex-wrap content-end justify-end gap-1.5 self-stretch overflow-hidden",
-              compact ? "max-w-[78%] pt-11" : "max-w-[72%] pt-6",
-            )}
-          >
-            {stop.chips.slice(0, compact ? 2 : 5).map((c, i) => (
-              <Chip key={c} i={i}>
-                {c}
-              </Chip>
-            ))}
-          </div>
         </div>
-        <span className="absolute left-4 top-3.5 inline-flex items-center gap-1.5 rounded-full bg-black/15 px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/90 ring-1 ring-white/15 backdrop-blur sm:left-5">
-          {chapterIndex >= 0 ? `Chapter ${chapterIndex + 1} · ` : ""}
-          {stop.chapter}
-        </span>
-        <CloseButton onClick={onSkip} />
-      </Art>
+        {compact ? null : <SpecRow items={stop.chips.slice(0, 3)} />}
+      </Banner>
 
       <div className="px-5 pb-4 pt-4 sm:px-6 sm:pt-5">
         <div className="flex items-center gap-2">
@@ -665,10 +672,6 @@ function Footer({ step, onJump, children }: { step: number; onJump: (s: number) 
             );
           })}
         </div>
-        <span className="shrink-0 text-[11.5px] font-medium tabular-nums text-muted">
-          {String(step).padStart(2, "0")}
-          <span className="text-faint"> / {String(TOUR_STOPS.length).padStart(2, "0")}</span>
-        </span>
       </div>
       <div className="flex items-center gap-2">{children}</div>
       <p className="mt-2.5 hidden items-center gap-1.5 text-[11px] text-faint md:flex">
@@ -681,29 +684,34 @@ function Footer({ step, onJump, children }: { step: number; onJump: (s: number) 
 
 /* ── Welcome ──────────────────────────────────────────────── */
 
-const MARQUEE_A = ["LinkedIn posts", "X threads", "Hook generator", "Content score", "Quote cards", "Brand DNA", "Calendar"];
-const MARQUEE_B = ["My Feed", "Collections", "Weekly Recap", "Explore", "Public profile", "The Room", "Messages"];
-
-function IntroCard({ onStart, onLater, compact }: { onStart: () => void; onLater: () => void; compact: boolean }) {
+function IntroCard({ onStart, onLater }: { onStart: () => void; onLater: () => void }) {
   return (
     <>
-      <Art tone="forest" className={compact ? "h-[150px]" : "h-[196px]"}>
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 space-y-2.5 opacity-90 [mask-image:linear-gradient(90deg,transparent,black_18%,black_82%,transparent)]">
-          <Marquee items={MARQUEE_A} />
-          <Marquee items={MARQUEE_B} reverse />
+      <Banner tone="forest" label="Product tour" onClose={onLater} wide>
+        <div className="grid grid-cols-3 sm:grid-cols-[auto_1fr_1fr_1fr]">
+          <div className="hidden items-center pl-8 pr-6 sm:flex">
+            <span className="grid size-12 place-items-center rounded-xl bg-[#fffefa] shadow-[0_10px_24px_-12px_rgb(0_0_0/0.7)]">
+              <SagelyMark className="size-8" />
+            </span>
+          </div>
+          {[
+            [pad2(TOUR_STOPS.length), "Stops"],
+            [pad2(CHAPTERS.length), "Chapters"],
+            ["02", "Minutes"],
+          ].map(([n, label], i) => (
+            <div
+              key={label}
+              className={cn("border-white/[0.08] px-5 py-5 sm:border-l sm:px-6", i > 0 && "border-l", i === 0 && "pl-5")}
+            >
+              <p className="font-display text-[40px] leading-[0.85] tracking-[-0.02em] text-white tabular-nums">{n}</p>
+              <p className="mt-2 text-[10.5px] font-medium uppercase tracking-[0.18em] text-white/45">{label}</p>
+            </div>
+          ))}
         </div>
-        <div className="absolute inset-0 grid place-items-center">
-          <span className="relative grid size-[68px] place-items-center rounded-[22px] bg-[#fffefa] shadow-[0_20px_40px_-12px_rgb(0_0_0/0.55),0_0_0_8px_rgb(255_255_255/0.12)]">
-            <span className="absolute inset-0 animate-[tour-pulse_2.6s_var(--ease-out-soft)_infinite] rounded-[22px] border-2 border-white/70" aria-hidden />
-            <SagelyMark className="size-10" />
-          </span>
-        </div>
-        <CloseButton onClick={onLater} />
-      </Art>
+      </Banner>
 
       <div className="px-5 pb-5 pt-5 text-center sm:px-8 sm:pt-6">
-        <p className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-wine">Quick tour</p>
-        <h2 id="tour-title" className="mt-1.5 font-display text-[36px] leading-[1.02] tracking-[-0.02em] text-ink sm:text-[44px]">
+        <h2 id="tour-title" className="font-display text-[36px] leading-[1.02] tracking-[-0.02em] text-ink sm:text-[44px]">
           Welcome to <em className="text-wine">{BRAND.name}</em>.
         </h2>
         <p id="tour-desc" className="mx-auto mt-2.5 max-w-[440px] text-[14px] leading-relaxed text-ink-soft">
@@ -737,9 +745,8 @@ function IntroCard({ onStart, onLater, compact }: { onStart: () => void; onLater
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-line bg-[#fbf8f1] px-5 py-4 sm:px-8">
-        <span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
-          <Clock3 className="size-3.5" />
-          {TOUR_STOPS.length} stops · about 2 minutes
+        <span className="hidden items-center gap-1.5 text-[12px] text-muted sm:inline-flex">
+          Press <Kbd>?</Kbd> anytime to reopen
         </span>
         <div className="ml-auto flex items-center gap-2">
           <button
@@ -756,27 +763,6 @@ function IntroCard({ onStart, onLater, compact }: { onStart: () => void; onLater
         </div>
       </div>
     </>
-  );
-}
-
-function Marquee({ items, reverse }: { items: string[]; reverse?: boolean }) {
-  const row = [...items, ...items];
-  return (
-    <div className="flex overflow-hidden">
-      <div
-        className="flex shrink-0 gap-2 pr-2"
-        style={{ animation: `tour-marquee 38s linear infinite${reverse ? " reverse" : ""}` }}
-      >
-        {row.map((t, i) => (
-          <span
-            key={`${t}-${i}`}
-            className="whitespace-nowrap rounded-full bg-white/12 px-3 py-1 text-[11.5px] font-medium text-white/85 ring-1 ring-white/15 backdrop-blur-sm"
-          >
-            {t}
-          </span>
-        ))}
-      </div>
-    </div>
   );
 }
 
@@ -800,24 +786,23 @@ function OutroCard({
 }) {
   return (
     <>
-      <Art tone="forest" className={compact ? "h-[130px]" : "h-[170px]"}>
-        <div className="absolute inset-0 grid place-items-center">
-          <span className="relative grid size-16 place-items-center">
-            {[0, 1, 2].map((i) => (
-              <span
-                key={i}
-                aria-hidden
-                className="absolute inset-0 rounded-full border border-white/40"
-                style={{ animation: `tour-ring 2.8s var(--ease-out-soft) ${i * 0.9}s infinite` }}
-              />
-            ))}
-            <span className="grid size-16 place-items-center rounded-full bg-[#fffefa] text-primary shadow-[0_18px_36px_-12px_rgb(0_0_0/0.55)] animate-[tour-pop_0.6s_var(--ease-out-soft)_both]">
-              <Check className="size-7" strokeWidth={2.5} />
-            </span>
+      <Banner tone="forest" label="Tour complete" onClose={onFinish} wide>
+        <div className={cn("flex items-end justify-between gap-4 px-5 sm:px-8", compact ? "py-3.5" : "py-4")}>
+          <span className="grid size-11 shrink-0 animate-[tour-pop_0.6s_var(--ease-out-soft)_both] place-items-center rounded-full bg-[#fffefa] text-primary">
+            <Check className="size-5" strokeWidth={2.5} />
           </span>
+          <Numeral n={TOUR_STOPS.length} of={TOUR_STOPS.length} />
         </div>
-        <CloseButton onClick={onFinish} />
-      </Art>
+        <SpecRow
+          wide
+          items={CHAPTERS.map((c) => (
+            <>
+              <Check className="size-3 text-sage-soft" strokeWidth={2.5} />
+              {c.id}
+            </>
+          ))}
+        />
+      </Banner>
 
       <div className="px-5 pb-5 pt-5 sm:px-8 sm:pt-6">
         <div className="text-center">
@@ -893,7 +878,7 @@ function CloseButton({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       aria-label="Close tour"
-      className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-black/15 text-white/85 ring-1 ring-white/15 backdrop-blur transition hover:bg-black/30 hover:text-white"
+      className="grid size-8 shrink-0 place-items-center rounded-lg text-white/50 transition hover:bg-white/[0.08] hover:text-white"
     >
       <X className="size-4" />
     </button>

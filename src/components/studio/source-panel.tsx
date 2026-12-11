@@ -7,6 +7,8 @@ import { Badge, Card, Textarea, fieldClass } from "@/components/ui/primitives";
 import { Segmented } from "@/components/ui/interactive";
 import { SourceIcon, sourceLabel } from "@/components/ui/platform-icons";
 import { captionsToText } from "@/lib/captions";
+import { MEDIA_ACCEPT, TranscribeError, isMediaFile, transcribeMediaFile } from "@/lib/audio-transcribe";
+import { useCapabilities } from "@/lib/use-capabilities";
 import { describeSource, detectSource } from "@/lib/platforms";
 import type { ApiErrorBody, DetectedSource, SourceMetadata, TranscriptStatus } from "@/lib/types";
 import { cn, wordCount } from "@/lib/utils";
@@ -225,8 +227,7 @@ function TranscriptFallback({
   onSubmit: (t: string) => void;
 }) {
   const [text, setText] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
+  const file = useTranscriptFile(setText);
 
   return (
     <div className="border-t border-line bg-canvas/50 p-4 sm:p-5">
@@ -235,6 +236,7 @@ function TranscriptFallback({
           {status === "unavailable" ? "No transcript found. " : "Add the transcript to continue. "}
         </span>
         {message}
+        {file.audio ? " Or upload the audio/video file and we’ll transcribe it." : null}
       </p>
       <Textarea
         value={text}
@@ -245,24 +247,17 @@ function TranscriptFallback({
       />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".txt,.srt,.vtt,text/plain,text/vtt"
-            className="hidden"
-            onChange={async (e) => {
-              const f = e.target.files?.[0];
-              if (!f) return;
-              if (f.size > 2_000_000) {
-                setFileName("File too large (max 2 MB)");
-                return;
-              }
-              setFileName(f.name);
-              setText(captionsToText(await f.text()));
-            }}
-          />
-          <Button variant="ghost" size="sm" leading={<Upload className="size-3.5" />} onClick={() => fileRef.current?.click()}>
-            {fileName ?? "Upload .srt, .vtt or .txt"}
+          {file.input}
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={file.busy}
+            disabled={file.busy}
+            leading={<Upload className="size-3.5" />}
+            onClick={file.pick}
+            className={file.status?.tone === "error" ? "text-warn" : undefined}
+          >
+            {file.status?.text ?? (file.audio ? "Upload audio, video or captions" : "Upload .srt, .vtt or .txt")}
           </Button>
         </div>
         <Button size="sm" disabled={wordCount(text) < 15} onClick={() => onSubmit(text.trim())}>
@@ -276,7 +271,7 @@ function TranscriptFallback({
 function ManualText({ onSubmit }: { onSubmit: (t: string, title: string | null) => void }) {
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const file = useTranscriptFile(setText);
   const words = wordCount(text);
   return (
     <div>
@@ -295,18 +290,15 @@ function ManualText({ onSubmit }: { onSubmit: (t: string, title: string | null) 
       />
       <div className="mt-2 flex items-center justify-between text-[12px] text-muted">
         <span>{words ? `${words.toLocaleString()} words` : "At least ~15 words"}</span>
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".txt,.srt,.vtt,text/plain"
-          className="hidden"
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (f && f.size <= 2_000_000) setText(captionsToText(await f.text()));
-          }}
-        />
-        <button type="button" className="inline-flex items-center gap-1 hover:text-ink" onClick={() => fileRef.current?.click()}>
-          <Upload className="size-3.5" /> Upload file
+        {file.input}
+        <button
+          type="button"
+          disabled={file.busy}
+          className={cn("inline-flex items-center gap-1 hover:text-ink disabled:opacity-60", file.status?.tone === "error" && "text-warn")}
+          onClick={file.pick}
+        >
+          <Upload className="size-3.5" />{" "}
+          {file.status?.text ?? (file.audio ? "Upload audio, video or file" : "Upload file")}
         </button>
       </div>
       <Button size="lg" className="mt-3 w-full" disabled={words < 15} onClick={() => onSubmit(text.trim(), title.trim() || null)}>
@@ -314,4 +306,62 @@ function ManualText({ onSubmit }: { onSubmit: (t: string, title: string | null) 
       </Button>
     </div>
   );
+}
+
+const TEXT_ACCEPT = ".txt,.srt,.vtt,text/plain,text/vtt";
+
+/**
+ * File picker shared by both transcript inputs: caption/text files are read
+ * locally; audio and video are transcribed with Whisper when configured.
+ */
+function useTranscriptFile(onText: (text: string) => void) {
+  const caps = useCapabilities();
+  const audio = caps?.audioTranscription ?? false;
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ text: string; tone: "info" | "error" } | null>(null);
+
+  async function onFile(f: File) {
+    if (isMediaFile(f)) {
+      if (!audio) {
+        setStatus({ text: "Audio transcription isn’t enabled on this server", tone: "error" });
+        return;
+      }
+      setBusy(true);
+      setStatus({ text: "Reading audio…", tone: "info" });
+      try {
+        const text = await transcribeMediaFile(f, (done, total) =>
+          setStatus({ text: `Transcribing… ${Math.round((done / total) * 100)}%`, tone: "info" }),
+        );
+        onText(text);
+        setStatus({ text: `Transcribed ${f.name}`, tone: "info" });
+      } catch (err) {
+        setStatus({ text: err instanceof TranscribeError ? err.message : "Transcription failed. Please retry.", tone: "error" });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (f.size > 2_000_000) {
+      setStatus({ text: "File too large (max 2 MB)", tone: "error" });
+      return;
+    }
+    setStatus({ text: f.name, tone: "info" });
+    onText(captionsToText(await f.text()));
+  }
+
+  const input = (
+    <input
+      ref={ref}
+      type="file"
+      accept={audio ? `${TEXT_ACCEPT},${MEDIA_ACCEPT}` : TEXT_ACCEPT}
+      className="hidden"
+      onChange={(e) => {
+        const f = e.target.files?.[0];
+        e.target.value = "";
+        if (f) void onFile(f);
+      }}
+    />
+  );
+  return { input, pick: () => ref.current?.click(), busy, status, audio };
 }

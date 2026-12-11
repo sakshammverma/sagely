@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { Heart, MessageCircle, Play, Repeat2, Send, ThumbsUp } from "lucide-react";
 import { LinkedInIcon, SagelyMark, SourceIcon, XIcon } from "@/components/ui/platform-icons";
 import type { SampleSource } from "@/lib/sample-content";
@@ -220,6 +219,3 @@ export function QuoteCardVisual({
   );
 }
 
-export function Connector({ className, children }: { className?: string; children?: ReactNode }) {
-  return <div className={cn("pointer-events-none absolute", className)} aria-hidden>{children}</div>;
-}

@@ -16,7 +16,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How does pricing work?",
-    a: "The Free plan includes 10 repurposes a month, forever. Pro and Agency add higher limits, Brand DNA, Performance Intelligence and more. Paid plans open with account sign-up; nothing is charged during early access.",
+    a: "The Free plan includes 10 repurposes a month, forever. Pro and Creator add higher limits, Brand DNA, Performance Intelligence and more. Collections, your public profile, weekly recaps, Explore and The Room are free on every plan. Paid plans open with account sign-up; nothing is charged during early access.",
   },
   {
     q: "Where are the analytics numbers from?",
@@ -36,7 +36,7 @@ export function Faq() {
           eyebrow="FAQ"
           title={
             <>
-              Questions, <span className="italic text-primary">answered.</span>
+              Questions, <span className="italic text-wine">answered.</span>
             </>
           }
           description="Anything else? We read every message."
