@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
+import { connection } from "next/server";
 import { dbHandle, getDb, schema } from "./db";
 import { ApiError } from "./http";
 import { ensureProfile } from "./social/profile-bootstrap";
@@ -13,12 +14,12 @@ import { ensureProfile } from "./social/profile-bootstrap";
  * Mounted at /api/auth/[...all]. Requires BETTER_AUTH_SECRET in production.
  */
 
-function build() {
+function build(db: ReturnType<typeof dbHandle>["db"]) {
   return betterAuth({
     appName: "Sagely",
     secret: process.env.BETTER_AUTH_SECRET,
     baseURL: process.env.APP_URL,
-    database: drizzleAdapter(dbHandle().db, {
+    database: drizzleAdapter(db, {
       provider: "pg",
       schema: {
         user: schema.user,
@@ -46,17 +47,21 @@ function build() {
 }
 
 type Auth = ReturnType<typeof build>;
-const g = globalThis as unknown as { __sagelyAuth?: Auth };
+const g = globalThis as unknown as { __sagelyAuth?: { auth: Auth; db: unknown } };
 
 export function getAuth(): Auth {
-  g.__sagelyAuth ??= build();
-  return g.__sagelyAuth;
+  const { db } = dbHandle();
+  // Rebuild if the DB handle was recreated (e.g. after a failed start-up).
+  if (g.__sagelyAuth?.db !== db) g.__sagelyAuth = { auth: build(db), db };
+  return g.__sagelyAuth.auth;
 }
 
 export type SessionUser = { id: string; name: string; email: string };
 
 /** Current user or null. Safe to call from server components and route handlers. */
 export async function getSessionUser(): Promise<SessionUser | null> {
+  // Request-time only: session lookups read the clock and cookies, so never prerender them.
+  await connection();
   await getDb();
   const s = await getAuth().api.getSession({ headers: await headers() });
   if (!s) return null;
