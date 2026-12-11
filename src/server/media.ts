@@ -1,7 +1,7 @@
 import "server-only";
-import sharp from "sharp";
+import sharp, { type OutputInfo } from "sharp";
 import { and, eq, sql } from "drizzle-orm";
-import { getDb, schema } from "./db";
+import { getDb, rowsOf, schema } from "./db";
 import { ApiError } from "./http";
 import { ownerVisible } from "./social/visibility";
 
@@ -25,7 +25,7 @@ export async function saveImage(ownerId: string, kind: MediaKind, file: File) {
   if (file.size > MAX_BYTES) throw new ApiError("invalid_request", "Images must be 6 MB or smaller.");
   const input = Buffer.from(await file.arrayBuffer());
   const s = SIZES[kind];
-  let out: { data: Buffer; info: sharp.OutputInfo };
+  let out: { data: Buffer; info: OutputInfo };
   try {
     out = await sharp(input, { limitInputPixels: 40_000_000 })
       .rotate() // honour orientation before metadata is dropped
@@ -56,7 +56,8 @@ export async function deleteMedia(ownerId: string, id: string | null | undefined
  *  - avatar / cover: when the owner's profile is publicly visible to the viewer (privacy gate),
  *    or the viewer is matched with the owner in The Room.
  *  - room_photo: only for signed-in, age-verified, active Room members with no block either way,
- *    and only while the owner's Room profile is active + verified.
+ *    and only while the owner's Room profile is active + verified; or for an active (not
+ *    unmatched) match with no block.
  */
 export async function readMedia(id: string, viewerId: string | null) {
   const db = await getDb();
@@ -82,8 +83,17 @@ export async function readMedia(id: string, viewerId: string | null) {
           where (b.blocker_id = ${row.ownerId} and b.blocked_id = ${viewerId})
              or (b.blocker_id = ${viewerId} and b.blocked_id = ${row.ownerId}))`);
     if (first(res)?.ok) return row;
+    // Active matches keep seeing each other's photo in chat even if one pauses discovery.
+    if ((await matched(viewerId, row.ownerId)) && !(await blockedPair(viewerId, row.ownerId))) return row;
   }
   return null;
+}
+
+async function blockedPair(a: string, b: string) {
+  const db = await getDb();
+  const res = await db.execute(sql`select 1 as ok from user_blocks
+    where (blocker_id = ${a} and blocked_id = ${b}) or (blocker_id = ${b} and blocked_id = ${a})`);
+  return Boolean(first(res)?.ok);
 }
 
 async function matched(a: string, b: string) {
@@ -95,11 +105,6 @@ async function matched(a: string, b: string) {
   return Boolean(first(res)?.ok);
 }
 
-/** db.execute returns an array (postgres-js) or {rows} (PGlite) — normalise. */
-export function rowsOf<T = Record<string, unknown>>(res: unknown): T[] {
-  if (Array.isArray(res)) return res as T[];
-  return ((res as { rows?: T[] })?.rows ?? []) as T[];
-}
 function first(res: unknown) {
   return rowsOf<{ ok: unknown }>(res)[0];
 }

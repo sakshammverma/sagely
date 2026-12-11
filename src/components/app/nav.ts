@@ -1,12 +1,19 @@
 import {
+  Bell,
+  BookmarkCheck,
   CalendarDays,
+  CalendarHeart,
+  Compass,
   Fingerprint,
+  FolderHeart,
   Home,
   Library,
   LineChart,
   Link2,
+  MessageCircle,
   Settings,
   Sparkles,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -15,22 +22,54 @@ export type NavItem = {
   label: string;
   icon: LucideIcon;
   /** Shown as a small tag in the sidebar */
-  tag?: "Pro" | "Soon" | "New";
+  tag?: "Pro" | "Soon" | "New" | "18+";
+  /** Live counter key from /api/me */
+  badge?: "notifications" | "messages";
 };
 
-export const NAV_PRIMARY: NavItem[] = [
-  { href: "/app", label: "Home", icon: Home },
-  { href: "/app/create", label: "Create Post", icon: Sparkles },
-  { href: "/app/library", label: "Content Library", icon: Library },
-  { href: "/app/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/app/performance", label: "Performance", icon: LineChart, tag: "Pro" },
+export type NavGroup = { id: "main" | "social" | "personal"; label: string; items: NavItem[] };
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "main",
+    label: "Main",
+    items: [
+      { href: "/app", label: "Dashboard", icon: Home },
+      { href: "/app/create", label: "Create", icon: Sparkles },
+      { href: "/app/feed", label: "My Feed", icon: BookmarkCheck, tag: "New" },
+      { href: "/app/recap", label: "Weekly Recap", icon: CalendarHeart },
+      { href: "/app/collections", label: "Collections", icon: FolderHeart },
+      { href: "/app/explore", label: "Explore", icon: Compass },
+      { href: "/app/library", label: "Post Library", icon: Library },
+    ],
+  },
+  {
+    id: "social",
+    label: "Social",
+    items: [
+      { href: "/app/room", label: "The Room", icon: Users, tag: "18+" },
+      { href: "/app/messages", label: "Messages", icon: MessageCircle, badge: "messages" },
+      { href: "/app/notifications", label: "Notifications", icon: Bell, badge: "notifications" },
+    ],
+  },
+  {
+    id: "personal",
+    label: "Personal",
+    items: [
+      { href: "/app/brand-dna", label: "Brand DNA", icon: Fingerprint },
+      { href: "/app/performance", label: "Performance", icon: LineChart, tag: "Pro" },
+      { href: "/app/calendar", label: "Calendar", icon: CalendarDays },
+      { href: "/app/accounts", label: "Connected Accounts", icon: Link2 },
+      { href: "/app/settings", label: "Settings", icon: Settings },
+    ],
+  },
 ];
 
-export const NAV_SECONDARY: NavItem[] = [
-  { href: "/app/brand-dna", label: "Brand DNA", icon: Fingerprint, tag: "New" },
-  { href: "/app/accounts", label: "Connected Accounts", icon: Link2 },
-  { href: "/app/settings", label: "Settings", icon: Settings },
-];
+export const ALL_NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+const by = (href: string) => ALL_NAV.find((i) => i.href === href)!;
+
+/** Mobile bottom bar: four tabs around a central Create button. */
+export const MOBILE_TABS: NavItem[] = [by("/app"), by("/app/feed"), by("/app/explore"), by("/app/room")];
 
 export function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app";

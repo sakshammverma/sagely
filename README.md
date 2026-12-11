@@ -1,17 +1,20 @@
 # Sagely
 
-Turn Instagram Reels and YouTube videos into platform-native LinkedIn posts and X threads, written in **your** voice (Brand DNA) and shaped by **what has worked for you** (Performance Intelligence).
+Turn Instagram Reels and YouTube videos into platform-native LinkedIn posts and X threads, written in **your** voice (Brand DNA) and shaped by **what has worked for you** (Performance Intelligence). Plus a social layer: save reels into collections, keep a daily feed log, share a public profile and weekly recap cards, explore what others curate, and meet people in The Room (opt-in, 18+).
 
-Next.js 16 (App Router, Cache Components) · React 19 · Tailwind v4 · TypeScript · Claude (`claude-opus-5-5`) via `@anthropic-ai/sdk`.
+Next.js 16 (App Router, Cache Components) · React 19 · Tailwind v4 · TypeScript · Claude (`claude-opus-5-5`) via `@anthropic-ai/sdk` · PostgreSQL + Drizzle · Better Auth.
 
 ## Run it
 
 ```bash
-cp .env.example .env.local   # add ANTHROPIC_API_KEY to enable AI
+cp .env.example .env.local   # set BETTER_AUTH_SECRET; add ANTHROPIC_API_KEY to enable AI
 npm install
 npm run dev                  # http://localhost:3000
 npm run build && npm start   # production (enables the service worker)
+npm run test:privacy         # privacy regression suite against a running server (BASE_URL=…)
 ```
+
+**Database.** With no `DATABASE_URL`, development uses an embedded PostgreSQL (PGlite) in `./.data/pglite` that migrates itself. Production needs `DATABASE_URL` (any Postgres) and `npm run db:migrate` on deploy. After changing `src/server/db/schema.ts`, run `npm run db:generate`.
 
 With no keys set, the app runs in **preview mode**. Every screen works, the samples are clearly labelled as pre-written, and AI actions show a "not configured" state. Nothing is faked.
 
@@ -35,7 +38,13 @@ With no keys set, the app runs in **preview mode**. Every screen works, the samp
 | Performance insights | Real, deterministic, sample-size gated with confidence labels; optional AI recommendations from aggregates only |
 | Calendar | Real planning (reminders); no auto-publishing |
 | Billing | Not live. Plans can be previewed locally in Settings |
-| Auth / database | Not yet. Data lives in the browser (`localStorage`); `db/schema.sql` is the target schema |
+| Accounts | Real: email + password (Better Auth), database sessions, rate-limited auth endpoints |
+| Studio / Brand DNA / performance data | Still in the browser (`localStorage`); works signed out |
+| My Feed, collections, daily log, streaks | Real, server-side. Links + metadata only; videos are never downloaded or rehosted |
+| Public profiles, unlisted links, Explore, search | Real. Trending is computed only from real views/saves; with too little activity Explore says so and shows "Recently made public" |
+| Weekly recap + 9:16 / 4:5 cards | Real stats from your saves, PNGs via `next/og`. AI summary needs `ANTHROPIC_API_KEY` |
+| The Room (18+) | Real flows (consent, profiles, explainable compatibility, mutual-like matches, chat by polling, notifications, safety). **Age verification needs a provider**: production refuses entry until one is configured; `ROOM_DEV_AGE_ATTESTATION=1` enables a labelled self-attestation in development only |
+| Moderation | Real report queue at `/app/admin/reports` for `ADMIN_EMAILS`; suspend / lift suspension |
 
 ## The learning loop
 
@@ -64,10 +73,24 @@ src/
       insights/              AI recommendations from aggregated stats
       auth/linkedin/         OpenID Connect start/callback
       capabilities/          Which integrations are configured (booleans only)
+    app/feed  collections/  recap/  explore/  profile/       Social (signed in)
+    app/room/  messages/  notifications/  admin/reports/  The Room, chat, safety
+    u/[username]/  c/[token]/  r/[id]/  explore/          Public pages (no login needed)
+    api/{bookmarks,collections,feed,recaps,profile,privacy,follow,explore,interactions,
+         safety,account,room,messages,notifications,admin,media,me,auth}/
   server/                    server-only: config, AI client, prompts, extractors, importers
+    db/                      Drizzle schema + client (Postgres or embedded PGlite)
+    auth.ts                  Better Auth; getSessionUser / requireUser
+    social/visibility.ts     THE privacy gate: SQL conditions every public query composes
+    social/                  bookmarks, collections, feed, recap, profiles, explore, trending
+    room/                    age verification boundary, compatibility, matching, chat, moderation
+    media.ts                 uploads re-encoded to WebP (strips EXIF/GPS) + per-kind access rules
+    rate-limit.ts            Postgres fixed-window limits (works across instances)
   lib/                       shared domain: types, store (local repo), scoring, intelligence, plans
-  components/                ui/ (design system), studio/, brand-dna/, performance/, dashboard/, marketing/
-db/schema.sql                PostgreSQL schema with row-level security (target for Phase 2/3)
+  components/                ui/ (design system), studio/, brand-dna/, performance/, dashboard/, marketing/,
+                             feed/, collections/, profile/, explore/, recap/, room/, messages/, safety/, public/
+drizzle/                     SQL migrations (generated + category seed)
+db/schema.sql                Design schema for moving the studio data server-side (RLS)
 public/sw.js                 Service worker: offline app shell, push handlers
 ```
 
@@ -77,14 +100,18 @@ Principles:
 - **Secrets stay server-side.** The browser only ever sees `/api/capabilities` booleans.
 - **Costs are measurable.** Every AI call logs one JSON line (`evt: "ai_call"`, task, model, tokens, latency). `usage_events` in the schema persists it.
 - **Honest states.** Private, removed, unsupported and unconfigured paths each return a specific error code and message (`src/server/http.ts`).
+- **Private by default.** New collections are private. Something is public only if it's in a public collection, not hidden, its owner's profile isn't private or suspended, and there's no block between viewer and owner. All of this is enforced in SQL by `visibility.ts`, and `scripts/privacy-test.mjs` checks 79 leak paths.
+- **No sensitive inference.** Categories are chosen by users; recaps, Explore and Room compatibility use only those categories, explicit interests and *public* saves. Prompts forbid inferring health, sexuality, religion, politics or similar traits.
+- **Room safety.** Verified adults only, separate Room profile, matches only on mutual likes, city-level location only (coordinates and addresses rejected; photo EXIF stripped), block/report everywhere, rate limits on likes and messages, and "Delete Room data".
 
 ## Before a real SaaS launch
 
-1. Auth (e.g. Clerk or Auth.js) and swap `src/lib/store.ts` actions for API calls backed by `db/schema.sql`.
-2. Enforce plan limits **server-side** (gating is client-side today, which is acceptable only while there are no paid plans).
-3. Stripe billing and webhooks → `subscriptions`.
-4. Per-user rate limiting on AI routes.
-5. Encrypted token storage, then LinkedIn/X publishing where API access is granted.
+1. Set `BETTER_AUTH_SECRET`, `DATABASE_URL`, `APP_URL`, `ANALYTICS_SALT`, `ADMIN_EMAILS`; run `npm run db:migrate`.
+2. Integrate an age-verification provider (`src/server/room/age.ts`) before opening The Room. Add email verification and password reset (Better Auth supports both; needs an email sender).
+3. Move studio data (`src/lib/store.ts`) to the database for signed-in users.
+4. Store the plan on the account and enforce limits **server-side**; Stripe billing → subscriptions. Social features stay free.
+5. Per-user rate limiting on AI routes; move uploaded media to object storage if volume grows (it's in Postgres today).
+6. Known limitation: not-found pages for private/missing profiles render a noindex "not available" page with HTTP 200 (streamed), not a 404 status.
 
 ## PWA
 
