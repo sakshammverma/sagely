@@ -9,6 +9,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   customType,
   date,
@@ -19,6 +20,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -101,7 +103,8 @@ export const rateLimit = pgTable("rate_limit", {
   id: text("id").primaryKey(),
   key: text("key").notNull().unique(),
   count: integer("count").notNull(),
-  lastRequest: integer("last_request").notNull(),
+  /** epoch milliseconds — needs bigint */
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
 });
 
 /* ════════════════════════ Profiles & privacy ════════════════════════ */
@@ -369,7 +372,10 @@ export const profileInteractions = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("interactions_dedupe_idx").on(t.kind, t.targetUserId, t.collectionId, t.recapId, t.viewerKey, t.day),
+    // NULLS NOT DISTINCT so profile views (no collection/recap) still de-duplicate per viewer per day.
+    unique("interactions_dedupe_key")
+      .on(t.kind, t.targetUserId, t.collectionId, t.recapId, t.viewerKey, t.day)
+      .nullsNotDistinct(),
     index("interactions_trending_idx").on(t.kind, t.createdAt),
   ],
 );
@@ -505,6 +511,8 @@ export const userBlocks = pgTable(
     blockedId: text("blocked_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** Where the block was made: "profile" (public pages) or "room". Decides which identity the blocker sees in their list, so a Room identity is never linked to a public profile. */
+    source: text("source").notNull().default("profile"),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] }), index("blocks_blocked_idx").on(t.blockedId)],
@@ -514,12 +522,9 @@ export const userReports = pgTable(
   "user_reports",
   {
     id: id(),
-    reporterId: text("reporter_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
-    targetUserId: text("target_user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    /** Reports outlive account deletion (moderation evidence) — ids become null. */
+    reporterId: text("reporter_id").references(() => user.id, { onDelete: "set null" }),
+    targetUserId: text("target_user_id").references(() => user.id, { onDelete: "set null" }),
     /** profile | collection | bookmark | recap | room_profile | message */
     targetType: text("target_type").notNull(),
     targetId: text("target_id"),
