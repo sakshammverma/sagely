@@ -92,6 +92,8 @@ function read(): WorkspaceState {
       ...EMPTY,
       ...parsed,
       preferences: { ...EMPTY.preferences, ...(parsed.preferences ?? {}) },
+      // "agency" was renamed to "creator".
+      plan: (parsed.plan as string) === "agency" ? "creator" : (parsed.plan ?? EMPTY.plan),
       version: 2,
     };
   } catch {

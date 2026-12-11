@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
-import { Menu, Plus, MoreHorizontal, X } from "lucide-react";
+import { ChevronDown, LogIn, LogOut, Menu, Plus, X } from "lucide-react";
 import { SagelyMark } from "@/components/ui/platform-icons";
 import { Progress } from "@/components/ui/primitives";
 import { LinkButton } from "@/components/ui/button";
@@ -11,12 +11,14 @@ import { BRAND } from "@/lib/brand";
 import { getPlan } from "@/lib/plans";
 import { useHydrated, useWorkspace } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { NAV_PRIMARY, NAV_SECONDARY, isActive, type NavItem } from "./nav";
+import { NAV_GROUPS, MOBILE_TABS, isActive, type NavItem } from "./nav";
+import { MeProvider, useMe } from "./me";
 import { UpgradeProvider, useUpgrade } from "./upgrade";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <UpgradeProvider>
+      <MeProvider>
       <div className="min-h-dvh bg-canvas">
         <WithPathname render={(p) => <Sidebar pathname={p} />} />
         <WithPathname render={(p) => <MobileTopBar pathname={p} />} />
@@ -28,6 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
         <WithPathname render={(p) => <MobileTabBar pathname={p} />} />
       </div>
+      </MeProvider>
     </UpgradeProvider>
   );
 }
@@ -84,13 +87,8 @@ function Sidebar({ pathname }: { pathname: string }) {
         </LinkButton>
       </div>
 
-      <nav className="thin-scroll flex-1 overflow-y-auto px-3 py-3 lg:px-3.5" aria-label="Main">
-        <NavList items={NAV_PRIMARY} pathname={pathname} />
-        <div className="my-4 h-px bg-line max-lg:mx-2" />
-        <p className="mb-1.5 hidden px-3 text-[11px] font-medium uppercase tracking-[0.12em] text-faint lg:block">
-          Brand
-        </p>
-        <NavList items={NAV_SECONDARY} pathname={pathname} />
+      <nav className="thin-scroll flex-1 overflow-y-auto px-3 py-2 lg:px-3.5" aria-label="Main">
+        <NavGroups pathname={pathname} />
       </nav>
 
       <SidebarFooter />
@@ -98,12 +96,45 @@ function Sidebar({ pathname }: { pathname: string }) {
   );
 }
 
+function NavGroups({ pathname, onNavigate, mobile }: { pathname: string; onNavigate?: () => void; mobile?: boolean }) {
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  return (
+    <div className="space-y-1">
+      {NAV_GROUPS.map((g, i) => {
+        const closed = collapsed[g.id] && !g.items.some((it) => isActive(pathname, it.href));
+        return (
+          <div key={g.id}>
+            {i > 0 ? <div className={cn("my-2 h-px bg-line", !mobile && "lg:hidden max-lg:mx-2")} /> : null}
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))}
+              aria-expanded={!closed}
+              className={cn(
+                "mb-0.5 mt-2 w-full items-center justify-between rounded-lg px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-faint hover:text-muted",
+                mobile ? "flex" : "hidden lg:flex",
+              )}
+            >
+              {g.label}
+              <ChevronDown className={cn("size-3.5 transition-transform", closed && "-rotate-90")} />
+            </button>
+            <div className={cn(closed && (mobile ? "hidden" : "lg:hidden"))}>
+              <NavList items={g.items} pathname={pathname} onNavigate={onNavigate} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: string; onNavigate?: () => void }) {
+  const me = useMe();
   return (
     <ul className="space-y-0.5">
       {items.map((item) => {
         const active = isActive(pathname, item.href);
         const Icon = item.icon;
+        const count = item.badge ? (me.data?.unread[item.badge] ?? 0) : 0;
         return (
           <li key={item.href}>
             <Link
@@ -120,12 +151,21 @@ function NavList({ items, pathname, onNavigate }: { items: NavItem[]; pathname: 
               {active ? <span className="absolute left-0 top-2.5 h-5 w-[3px] rounded-r-full bg-wine max-lg:hidden" /> : null}
               <Icon className={cn("size-[18px] shrink-0", active ? "text-primary" : "text-muted group-hover:text-ink-soft")} />
               <span className="truncate max-lg:hidden">{item.label}</span>
-              {item.tag ? (
+              {count > 0 ? (
+                <span
+                  className="ml-auto min-w-5 rounded-full bg-wine px-1.5 text-center text-[10.5px] font-semibold leading-5 text-[#fbfaf5] max-lg:absolute max-lg:right-1.5 max-lg:top-1 max-lg:ml-0 max-lg:min-w-4 max-lg:px-1 max-lg:text-[9px] max-lg:leading-4"
+                  aria-label={`${count} unread`}
+                >
+                  {count > 99 ? "99+" : count}
+                </span>
+              ) : item.tag ? (
                 <span
                   className={cn(
                     "ml-auto rounded-full px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wide max-lg:hidden",
                     item.tag === "Pro"
                       ? "bg-accent text-primary"
+                      : item.tag === "18+"
+                        ? "border border-line-strong text-muted"
                       : item.tag === "New"
                         ? "bg-wine text-[#fbfaf5]"
                         : "bg-cream text-muted",
@@ -173,27 +213,73 @@ function UsageMeter({ compact }: { compact?: boolean }) {
 }
 
 function SidebarFooter() {
-  const ws = useWorkspace();
-  const hydrated = useHydrated();
-  const name = hydrated && ws.profile.name ? ws.profile.name : "Your workspace";
   return (
     <div className="space-y-3 border-t border-line p-3.5 lg:p-4">
       <div className="hidden lg:block">
         <UsageMeter />
       </div>
-      <Link
-        href="/app/settings"
-        className="flex items-center gap-2.5 rounded-xl p-1.5 transition hover:bg-cream max-lg:justify-center"
-        title="Workspace settings"
-      >
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sage text-[13px] font-semibold text-surface">
-          {name.charAt(0).toUpperCase()}
+      <AccountRow />
+    </div>
+  );
+}
+
+function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
+  const me = useMe();
+  const ws = useWorkspace();
+  const hydrated = useHydrated();
+  if (me.loading) return <div className="skeleton h-11 rounded-xl" />;
+  if (!me.data?.user) {
+    const local = hydrated && ws.profile.name ? ws.profile.name : "Not signed in";
+    return (
+      <div className="flex items-center gap-2 max-lg:justify-center">
+        <span className="min-w-0 flex-1 max-lg:hidden">
+          <span className="block truncate text-[13px] font-medium text-ink">{local}</span>
+          <span className="block truncate text-[11.5px] text-muted">Studio data saved on this device</span>
         </span>
+        <Link
+          href="/sign-in?next=/app"
+          onClick={onNavigate}
+          title="Sign in"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12.5px] font-medium text-[#fbfaf5] hover:bg-primary-hover max-lg:size-10 max-lg:justify-center max-lg:px-0"
+        >
+          <LogIn className="size-4" />
+          <span className="max-lg:hidden">Sign in</span>
+        </Link>
+      </div>
+    );
+  }
+  const name = me.data.profile?.displayName ?? me.data.user.name;
+  const handle = me.data.profile?.username;
+  return (
+    <div className="flex items-center gap-1.5 max-lg:flex-col">
+      <Link
+        href={handle ? `/u/${handle}` : "/app/settings"}
+        onClick={onNavigate}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl p-1.5 transition hover:bg-cream max-lg:justify-center"
+        title="View your public profile"
+      >
+        {me.data.profile?.avatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={me.data.profile.avatarUrl} alt="" className="size-8 shrink-0 rounded-full object-cover" />
+        ) : (
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sage text-[13px] font-semibold text-surface">
+            {name.charAt(0).toUpperCase()}
+          </span>
+        )}
         <span className="min-w-0 max-lg:hidden">
           <span className="block truncate text-[13px] font-medium text-ink">{name}</span>
-          <span className="block truncate text-[11.5px] text-muted">Saved on this device</span>
+          <span className="block truncate text-[11.5px] text-muted">{handle ? `@${handle}` : me.data.user.email}</span>
         </span>
       </Link>
+      <button
+        type="button"
+        onClick={() => me.signOut()}
+        className="grid size-9 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-cream hover:text-ink"
+        title="Sign out"
+        aria-label="Sign out"
+      >
+        <LogOut className="size-4" />
+      </button>
     </div>
   );
 }
@@ -255,13 +341,12 @@ function MobileTopBar({ pathname }: { pathname: string }) {
             <X className="size-5" />
           </button>
         </div>
-        <nav className="flex-1 overflow-y-auto p-3 [&_a]:!justify-start [&_a]:!px-3 [&_span]:!inline">
-          <NavList items={NAV_PRIMARY} pathname={pathname} onNavigate={() => setOpen(false)} />
-          <div className="my-3 h-px bg-line" />
-          <NavList items={NAV_SECONDARY} pathname={pathname} onNavigate={() => setOpen(false)} />
+        <nav className="flex-1 overflow-y-auto p-3 [&_a]:!justify-start [&_a]:!px-3 [&_span]:!inline [&_span[aria-label]]:!static [&_span[aria-label]]:!ml-auto">
+          <NavGroups pathname={pathname} onNavigate={() => setOpen(false)} mobile />
         </nav>
-        <div className="border-t border-line p-4">
+        <div className="space-y-3 border-t border-line p-4 [&_span]:!inline [&_a]:!justify-start [&_div]:!flex-row">
           <UsageMeter compact />
+          <AccountRow onNavigate={() => setOpen(false)} />
         </div>
       </div>
     </>
@@ -269,14 +354,14 @@ function MobileTopBar({ pathname }: { pathname: string }) {
 }
 
 function MobileTabBar({ pathname }: { pathname: string }) {
-  const tabs = [NAV_PRIMARY[0], NAV_PRIMARY[2], null, NAV_PRIMARY[3], NAV_SECONDARY[2]];
+  const tabs: (NavItem | null)[] = [MOBILE_TABS[0], MOBILE_TABS[1], null, MOBILE_TABS[2], MOBILE_TABS[3]];
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       aria-label="Quick navigation"
     >
       <ul className="mx-auto grid h-16 max-w-md grid-cols-5 items-center">
-        {tabs.map((t, i) => {
+        {tabs.map((t) => {
           if (!t) {
             return (
               <li key="create" className="flex justify-center">
@@ -291,8 +376,8 @@ function MobileTabBar({ pathname }: { pathname: string }) {
             );
           }
           const active = isActive(pathname, t.href);
-          const Icon = i === 4 ? MoreHorizontal : t.icon;
-          const label = i === 4 ? "More" : t.label.split(" ").pop();
+          const Icon = t.icon;
+          const label = t.href === "/app" ? "Home" : t.href === "/app/room" ? "Room" : t.label.split(" ").pop();
           return (
             <li key={t.href}>
               <Link

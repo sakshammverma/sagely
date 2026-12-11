@@ -2,9 +2,13 @@
  * Plan catalogue + feature gating. Used by the pricing section, upgrade
  * dialog, usage meter and every gated control. Billing itself is not wired
  * up yet (see README) — the local plan can be switched in Settings for previews.
+ *
+ * Social features (My Feed, collections, public profile, Explore, weekly recap,
+ * The Room, messages) are free on every plan. Paid social extras are listed as
+ * "soon" until accounts carry a server-side plan that can actually enforce them.
  */
 
-export type PlanId = "free" | "pro" | "agency";
+export type PlanId = "free" | "pro" | "creator";
 
 export type PlanFeature = { label: string; soon?: boolean };
 
@@ -54,6 +58,9 @@ export const PLANS: Plan[] = [
       { label: "Brand Voice preview (up to 5 samples)" },
       { label: "Manual performance tracking" },
       { label: "Quote card visuals" },
+      { label: "Collections, My Feed & public profile" },
+      { label: "Weekly recap cards & Explore" },
+      { label: "The Room (18+, verified)" },
     ],
   },
   {
@@ -85,19 +92,20 @@ export const PLANS: Plan[] = [
       { label: "Performance-informed generation" },
       { label: "All 6 styles, 4 variations, hook generator" },
       { label: "Content scoring with suggestions" },
+      { label: "Premium recap themes", soon: true },
     ],
   },
   {
-    id: "agency",
-    name: "Agency",
-    blurb: "For teams managing multiple brands.",
-    monthly: 59,
-    yearly: 49,
+    id: "creator",
+    name: "Creator",
+    blurb: "For creators running several brands or a public curation profile.",
+    monthly: 49,
+    yearly: 39,
     generationsPerMonth: 600,
     maxVariations: 6,
     brandProfiles: 10,
     samplesPerProfile: 500,
-    cta: "Talk to us",
+    cta: "Go Creator",
     unlocks: [
       "allStyles",
       "brandVoiceGeneration",
@@ -110,11 +118,11 @@ export const PLANS: Plan[] = [
     ],
     features: [
       { label: "Everything in Pro, 600 repurposes" },
-      { label: "10 client brand profiles, separate DNA each" },
-      { label: "Per-client performance intelligence" },
-      { label: "Cross-account insights", soon: true },
-      { label: "Team seats & shared library", soon: true },
-      { label: "Direct publishing & scheduling", soon: true },
+      { label: "10 brand profiles, separate DNA each" },
+      { label: "Per-profile performance intelligence" },
+      { label: "Profile & collection view analytics", soon: true },
+      { label: "Custom profile themes & verified badge", soon: true },
+      { label: "Team seats & direct publishing", soon: true },
     ],
   },
 ];
