@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 export type Capabilities = {
   ai: boolean;
   transcripts: boolean;
+  audioTranscription: boolean;
   instagramMetadata: boolean;
   linkedin: boolean;
   x: boolean;
