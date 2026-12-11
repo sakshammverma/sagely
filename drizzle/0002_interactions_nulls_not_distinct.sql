@@ -1,0 +1,2 @@
+DROP INDEX "interactions_dedupe_idx";--> statement-breakpoint
+ALTER TABLE "profile_interactions" ADD CONSTRAINT "interactions_dedupe_key" UNIQUE NULLS NOT DISTINCT("kind","target_user_id","collection_id","recap_id","viewer_key","day");

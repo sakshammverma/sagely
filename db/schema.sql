@@ -1,6 +1,8 @@
 -- ════════════════════════════════════════════════════════════════════════
 -- Sagely — PostgreSQL schema (target for Phase 2/3; the MVP stores the same
 -- shapes in localStorage, see src/lib/store.ts).
+-- NOTE: the live social/account schema (users, profiles, collections, recaps,
+-- The Room, safety) is src/server/db/schema.ts with migrations in ./drizzle.
 --
 -- Tenancy: every row belongs to a workspace. A solo user has one personal
 -- workspace; agencies get one workspace per client. Row-level security
@@ -46,7 +48,7 @@ create table workspace_members (
 
 create table subscriptions (
   user_id                 uuid primary key references users(id) on delete cascade,
-  plan                    text not null default 'free' check (plan in ('free','pro','agency')),
+  plan                    text not null default 'free' check (plan in ('free','pro','creator')),
   status                  text not null default 'active',
   stripe_customer_id      text unique,
   stripe_subscription_id  text unique,
