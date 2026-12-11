@@ -11,6 +11,7 @@ import { describeSource, detectSource } from "@/lib/platforms";
 import type { ApiErrorBody, DetectedSource, SourceMetadata, TranscriptStatus } from "@/lib/types";
 import { cn, wordCount } from "@/lib/utils";
 import { SampleThumb } from "./sample-thumb";
+import { SaveReelButton } from "@/components/feed/save-reel-button";
 
 export type SourceState = {
   url: string;
@@ -190,6 +191,11 @@ function SourceCard({ source, transcript, onReset }: { source: SourceState; tran
         {m?.author ? <p className="mt-0.5 truncate text-[12.5px] text-muted">{m.author}</p> : null}
         {d && m?.provider === "none" && d.platform === "instagram" && !source.sampleKey ? (
           <p className="mt-0.5 text-[11.5px] text-faint">Instagram previews need Meta oEmbed access (not configured)</p>
+        ) : null}
+        {d?.supported && d.id && !source.sampleKey && source.url ? (
+          <div className="mt-2">
+            <SaveReelButton url={source.url} />
+          </div>
         ) : null}
         <div className="mt-2 text-[12px]">
           {transcript ? (
