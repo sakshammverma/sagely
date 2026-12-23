@@ -20,7 +20,7 @@
   --color-primary: #355b45;
   --color-primary-hover: #2b4b38;
   --color-primary-deep: #22392b;
-  --color-sage: #78977b;
+  --color-sage: #527057;
   --color-sage-soft: #a9bfa9;
   --color-accent: #dce6d8;
   --color-accent-soft: #e9efe5;
@@ -32,16 +32,16 @@
   --color-wine-rose: #c4919a;
   --color-wine-soft: #f4e4e4;
 
-  /* Type */
+  /* Type. Every step stays at or above 4.5:1 on canvas, surface and cream. */
   --color-ink: #242a25;
   --color-ink-soft: #464c46;
-  --color-muted: #85877f;
-  --color-faint: #aeafa6;
+  --color-muted: #60625a;
+  --color-faint: #686a62;
 
   /* Status (muted, never neon) */
-  --color-danger: #a9533d;
+  --color-danger: #9c4832;
   --color-danger-soft: #f4e3dc;
-  --color-warn: #a77b29;
+  --color-warn: #865e18;
   --color-warn-soft: #f4ead3;
   --color-info: #4f6b84;
   --color-info-soft: #e2e9ee;

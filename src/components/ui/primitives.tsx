@@ -27,16 +27,19 @@ export function CardHeader({
   description,
   action,
   className,
+  as: Heading = "h3",
 }: {
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   className?: string;
+  /** Use "h2" when the card sits directly under the page title. */
+  as?: "h2" | "h3";
 }) {
   return (
     <div className={cn("flex items-start justify-between gap-4 px-5 pt-5 sm:px-6 sm:pt-6", className)}>
       <div className="min-w-0">
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</h3>
+        <Heading className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</Heading>
         {description ? <p className="mt-1 text-[13px] leading-relaxed text-muted">{description}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
@@ -109,10 +112,13 @@ export function Eyebrow({ className, children }: { className?: string; children:
 
 /* ── Form fields ──────────────────────────────────────────── */
 
-export const fieldClass =
-  "w-full rounded-xl border border-line bg-surface px-3.5 text-[14px] text-ink placeholder:text-faint " +
+/** Field look without a width, for inline selects (cn() can’t override w-full). */
+export const fieldBase =
+  "rounded-xl border border-line bg-surface px-3.5 text-[14px] text-ink placeholder:text-faint " +
   "shadow-[inset_0_1px_2px_rgb(36_42_37/0.03)] transition-[border-color,box-shadow] duration-200 " +
   "hover:border-line-strong focus:border-sage focus:outline-none focus:ring-4 focus:ring-accent/70";
+
+export const fieldClass = `w-full ${fieldBase}`;
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(fieldClass, "h-10", className)} {...props} />;
@@ -140,12 +146,24 @@ export function Kbd({ children }: { children: ReactNode }) {
   );
 }
 
-export function Progress({ value, className, tone = "primary" }: { value: number; className?: string; tone?: "primary" | "warn" }) {
+export function Progress({
+  value,
+  className,
+  tone = "primary",
+  label = "Progress",
+}: {
+  value: number;
+  className?: string;
+  tone?: "primary" | "warn";
+  /** Accessible name, e.g. "Writing samples used". */
+  label?: string;
+}) {
   const pct = Math.max(0, Math.min(100, value));
   return (
     <div
       className={cn("h-1.5 w-full overflow-hidden rounded-full bg-cream", className)}
       role="progressbar"
+      aria-label={label}
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
@@ -169,12 +187,14 @@ export function EmptyState({
   description,
   action,
   className,
+  as: Heading = "h2",
 }: {
   icon?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   action?: ReactNode;
   className?: string;
+  as?: "h2" | "h3";
 }) {
   return (
     <div className={cn("flex flex-col items-center px-6 py-14 text-center", className)}>
@@ -183,7 +203,7 @@ export function EmptyState({
           {icon}
         </div>
       ) : null}
-      <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
+      <Heading className="text-[15px] font-semibold text-ink">{title}</Heading>
       {description ? <p className="mt-1.5 max-w-sm text-[13.5px] leading-relaxed text-muted">{description}</p> : null}
       {action ? <div className="mt-5">{action}</div> : null}
     </div>

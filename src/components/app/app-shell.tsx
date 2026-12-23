@@ -10,6 +10,7 @@ import { LinkButton } from "@/components/ui/button";
 import { BRAND } from "@/lib/brand";
 import { getPlan } from "@/lib/plans";
 import { useHydrated, useWorkspace } from "@/lib/store";
+import { useSyncStatus } from "@/lib/workspace-sync";
 import { cn } from "@/lib/utils";
 import { NAV_GROUPS, MOBILE_TABS, isActive, type NavItem } from "./nav";
 import { MeProvider, useMe } from "./me";
@@ -277,6 +278,7 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
   const me = useMe();
   const ws = useWorkspace();
   const hydrated = useHydrated();
+  const sync = useSyncStatus();
   if (me.loading) return <div className="skeleton h-11 rounded-xl" />;
   if (!me.data?.user) {
     const local = hydrated && ws.profile.name ? ws.profile.name : "Not signed in";
@@ -284,7 +286,7 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex items-center gap-2 max-lg:justify-center">
         <span className="min-w-0 flex-1 max-lg:hidden">
           <span className="block truncate text-[13px] font-medium text-ink">{local}</span>
-          <span className="block truncate text-[11.5px] text-muted">Studio data saved on this device</span>
+          <span className="block truncate text-[11.5px] text-muted">Drafts saved on this device only</span>
         </span>
         <Link
           href="/sign-in?next=/app"
@@ -318,7 +320,9 @@ function AccountRow({ onNavigate }: { onNavigate?: () => void }) {
         )}
         <span className="min-w-0 max-lg:hidden">
           <span className="block truncate text-[13px] font-medium text-ink">{name}</span>
-          <span className="block truncate text-[11.5px] text-muted">{handle ? `@${handle}` : me.data.user.email}</span>
+          <span className="block truncate text-[11.5px] text-muted">
+            {sync.state === "error" ? "Not backed up right now" : handle ? `@${handle}` : me.data.user.email}
+          </span>
         </span>
       </Link>
       <button

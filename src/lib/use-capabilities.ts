@@ -10,6 +10,7 @@ export type Capabilities = {
   linkedin: boolean;
   x: boolean;
   imageGeneration: boolean;
+  email: boolean;
 };
 
 let cached: Capabilities | null = null;
@@ -20,16 +21,24 @@ export function useCapabilities(): Capabilities | null {
   const [caps, setCaps] = useState<Capabilities | null>(cached);
   useEffect(() => {
     if (cached) return;
-    inflight ??= fetch("/api/capabilities")
-      .then((r) => (r.ok ? (r.json() as Promise<Capabilities>) : null))
-      .catch(() => null);
     let alive = true;
-    inflight.then((c) => {
-      if (c) cached = c;
-      if (alive) setCaps(c);
-    });
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      inflight ??= fetch("/api/capabilities")
+        .then((r) => (r.ok ? (r.json() as Promise<Capabilities>) : null))
+        .catch(() => null);
+      inflight.then((c) => {
+        if (c) cached = c;
+        else inflight = null;
+        if (!alive) return;
+        if (c) setCaps(c);
+        else retry = setTimeout(load, 10_000);
+      });
+    };
+    load();
     return () => {
       alive = false;
+      clearTimeout(retry);
     };
   }, []);
   return caps;
