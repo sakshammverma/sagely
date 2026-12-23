@@ -29,7 +29,7 @@ export type TourStop = {
   description: string;
   /** "What you can do here" bullets */
   can: string[];
-  /** Floating labels in the card's header art */
+  /** Floating labels in the card’s header art */
   chips: string[];
   /**
    * `data-tour` ids to spotlight. Every visible match is merged into one
@@ -59,7 +59,7 @@ const ROOM_STOP: TourStop = {
     "The Room is an opt-in space where verified adults meet people with similar interests. You use a separate profile, not your public one.",
   can: [
     "You only match when you both like each other",
-    "See why you're compatible, based on interests you pick",
+    "See why you’re compatible, based on interests you pick",
     "Block, report or delete your Room data at any time",
   ],
   chips: ["Verified adults", "Mutual likes", "Shared interests", "Safety"],
@@ -97,7 +97,7 @@ export const TOUR_STOPS: TourStop[] = [
     tone: "wine",
     title: "Teach Sagely your voice",
     description:
-      "Add a few posts you've written and Sagely builds your Brand DNA, a voice profile that makes every draft sound like you.",
+      "Add a few posts you’ve written and Sagely builds your Brand DNA, a voice profile that makes every draft sound like you.",
     can: [
       "Import samples from TXT, PDF, DOCX, CSV or a public URL",
       "Use “Test my voice” to try a draft before you commit",
@@ -134,7 +134,7 @@ export const TOUR_STOPS: TourStop[] = [
     tone: "slate",
     title: "Plan your posting week",
     description:
-      "Put drafts on a calendar so you always know what's going out and when. Sagely reminds you, and you publish.",
+      "Put drafts on a calendar so you always know what’s going out and when. Sagely reminds you, and you publish.",
     can: [
       "Plan drafts for specific days and times",
       "Spot the gaps in your posting week at a glance",
@@ -153,10 +153,10 @@ export const TOUR_STOPS: TourStop[] = [
     tag: "Pro",
     title: "Learn what works for you",
     description:
-      "Log a post's numbers after it goes live. Sagely finds the hooks, topics and formats that work best for you, and uses them in future drafts.",
+      "Log a post’s numbers after it goes live. Sagely finds the hooks, topics and formats that work best for you, and uses them in future drafts.",
     can: [
       "Enter impressions, likes, comments and reposts for each post",
-      "Insights appear once there's enough data, each with a confidence label",
+      "Insights appear once there’s enough data, each with a confidence label",
       "Use your winning patterns in new drafts",
     ],
     chips: ["Hooks", "Topics", "Formats", "Confidence"],
@@ -194,7 +194,7 @@ export const TOUR_STOPS: TourStop[] = [
     can: [
       "New collections start private",
       "Share with an unlisted link or make one public",
-      "Copy anyone's public collection into your own",
+      "Copy anyone’s public collection into your own",
     ],
     chips: ["Private", "Unlisted link", "Public", "Cover"],
     targets: ["/app/collections"],
@@ -250,8 +250,8 @@ export const TOUR_STOPS: TourStop[] = [
           description:
             "Chat with your matches and share saves or collections in a conversation. Follows, likes and matches all show up in Notifications.",
           can: [
-            "Message your matches and share what you've saved",
-            "Unread counts appear right here in the sidebar",
+            "Message your matches and share what you’ve saved",
+            "See unread counts at a glance in the menu",
             "Catch up on follows, likes and matches",
           ],
           chips: ["Messages", "Share a save", "Matches", "Follows"],
@@ -261,7 +261,7 @@ export const TOUR_STOPS: TourStop[] = [
         }
       : {
           description: "When someone follows you, it shows up in Notifications.",
-          can: ["See who followed you", "Unread counts appear right here in the sidebar"],
+          can: ["See who followed you", "See unread counts at a glance in the menu"],
           chips: ["Follows", "Unread counts"],
           targets: ["/app/notifications"],
           href: "/app/notifications",
@@ -293,10 +293,10 @@ export const TOUR_STOPS: TourStop[] = [
     tone: "forest",
     title: "Keep an eye on your plan",
     description:
-      "The meter shows how many repurposes you've used this month. Upgrade whenever you need more, along with Performance insights.",
+      "The meter shows how many repurposes you’ve used this month. Upgrade whenever you need more, along with Performance insights.",
     can: [
       "Usage resets on the 1st of every month",
-      "The meter turns amber when you're close to the limit",
+      "The meter turns amber when you’re close to the limit",
       "Compare plans with a single click",
     ],
     chips: ["Repurposes", "Monthly reset", "Pro"],
