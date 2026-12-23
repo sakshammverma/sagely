@@ -14,6 +14,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { ROOM_ENABLED } from "@/lib/flags";
 
 export type TourChapter = "Create" | "Curate" | "Connect" | "Workspace";
 
@@ -46,6 +47,27 @@ export const CHAPTERS: { id: TourChapter; blurb: string; icon: LucideIcon }[] = 
   { id: "Curate", blurb: "Save, organise and share the reels you love", icon: FolderHeart },
   { id: "Connect", blurb: "Meet people and keep the conversation going", icon: Users },
 ];
+
+const ROOM_STOP: TourStop = {
+  id: "room",
+  chapter: "Connect",
+  icon: Users,
+  tone: "wine",
+  tag: "18+",
+  title: "Meet people in The Room",
+  description:
+    "The Room is an opt-in space where verified adults meet people with similar interests. You use a separate profile, not your public one.",
+  can: [
+    "You only match when you both like each other",
+    "See why you're compatible, based on interests you pick",
+    "Block, report or delete your Room data at any time",
+  ],
+  chips: ["Verified adults", "Mutual likes", "Shared interests", "Safety"],
+  targets: ["/app/room"],
+  mobile: ["tab:/app/room"],
+  href: "/app/room",
+  cta: "Visit The Room",
+};
 
 export const TOUR_STOPS: TourStop[] = [
   {
@@ -216,43 +238,35 @@ export const TOUR_STOPS: TourStop[] = [
     href: "/app/explore",
     cta: "Start exploring",
   },
-  {
-    id: "room",
-    chapter: "Connect",
-    icon: Users,
-    tone: "wine",
-    tag: "18+",
-    title: "Meet people in The Room",
-    description:
-      "The Room is an opt-in space where verified adults meet people with similar interests. You use a separate profile, not your public one.",
-    can: [
-      "You only match when you both like each other",
-      "See why you're compatible, based on interests you pick",
-      "Block, report or delete your Room data at any time",
-    ],
-    chips: ["Verified adults", "Mutual likes", "Shared interests", "Safety"],
-    targets: ["/app/room"],
-    mobile: ["tab:/app/room"],
-    href: "/app/room",
-    cta: "Visit The Room",
-  },
+  ...(ROOM_ENABLED ? [ROOM_STOP] : []),
   {
     id: "inbox",
     chapter: "Connect",
     icon: MessageCircle,
     tone: "sage",
     title: "Stay in the loop",
-    description:
-      "Chat with your matches and share saves or collections in a conversation. Follows, likes and matches all show up in Notifications.",
-    can: [
-      "Message your matches and share what you've saved",
-      "Unread counts appear right here in the sidebar",
-      "Catch up on follows, likes and matches",
-    ],
-    chips: ["Messages", "Share a save", "Matches", "Follows"],
-    targets: ["/app/messages", "/app/notifications"],
-    href: "/app/messages",
-    cta: "Open messages",
+    ...(ROOM_ENABLED
+      ? {
+          description:
+            "Chat with your matches and share saves or collections in a conversation. Follows, likes and matches all show up in Notifications.",
+          can: [
+            "Message your matches and share what you've saved",
+            "Unread counts appear right here in the sidebar",
+            "Catch up on follows, likes and matches",
+          ],
+          chips: ["Messages", "Share a save", "Matches", "Follows"],
+          targets: ["/app/messages", "/app/notifications"],
+          href: "/app/messages",
+          cta: "Open messages",
+        }
+      : {
+          description: "When someone follows you, it shows up in Notifications.",
+          can: ["See who followed you", "Unread counts appear right here in the sidebar"],
+          chips: ["Follows", "Unread counts"],
+          targets: ["/app/notifications"],
+          href: "/app/notifications",
+          cta: "Open notifications",
+        }),
   },
   {
     id: "settings",

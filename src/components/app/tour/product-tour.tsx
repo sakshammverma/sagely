@@ -64,6 +64,10 @@ function hasSeenTour() {
   }
 }
 
+function isEditable(el: Element | null) {
+  return el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
 export function TourProvider({ children }: { children: ReactNode }) {
   const [step, setStep] = useState<number | null>(null);
   const start = useCallback((at = 0) => setStep(Math.max(0, Math.min(LAST, at))), []);
@@ -76,8 +80,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "?" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (isEditable(e.target as Element | null)) return;
       if (document.querySelector("dialog[open]")) return;
       e.preventDefault();
       setStep((s) => s ?? 0);
@@ -105,11 +108,19 @@ function AutoStart({ onStart }: { onStart: (at?: number) => void }) {
   const fired = useRef(false);
   useEffect(() => {
     if (fired.current || pathname !== "/app" || hasSeenTour()) return;
-    // Mark as fired only once the timer runs, so a StrictMode re-run doesn't cancel it for good.
-    const id = window.setTimeout(() => {
+    let id = 0;
+    // Mark as fired only once it opens, so a StrictMode re-run doesn't cancel it for good.
+    const tryStart = () => {
+      if (hasSeenTour()) return;
+      // Don't barge in on an open dialog or someone who's already typing.
+      if (document.querySelector("dialog[open]") || isEditable(document.activeElement)) {
+        id = window.setTimeout(tryStart, 900);
+        return;
+      }
       fired.current = true;
       onStart(0);
-    }, 900);
+    };
+    id = window.setTimeout(tryStart, 900);
     return () => window.clearTimeout(id);
   }, [pathname, onStart]);
   return null;
@@ -158,10 +169,12 @@ function useSpotlight(stop: TourStop | null) {
   useEffect(() => {
     let raf = 0;
     let last = "";
-    if (stop) {
-      const first = resolveTargets(stop)[0];
-      first?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
+    // Last to first, so the first target wins if they can't all fit. Instant: the highlight glides there itself.
+    const bringIntoView = () => {
+      if (stop) for (const el of resolveTargets(stop).reverse()) el.scrollIntoView({ block: "nearest", behavior: "instant" });
+    };
+    bringIntoView();
+    window.addEventListener("resize", bringIntoView);
     const tick = () => {
       let next: Rect | null = null;
       if (stop) {
@@ -183,7 +196,10 @@ function useSpotlight(stop: TourStop | null) {
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", bringIntoView);
+    };
   }, [stop]);
   return rect;
 }
@@ -210,7 +226,8 @@ function TourOverlay({
   const cardRef = useRef<HTMLDivElement>(null);
   const [cardH, setCardH] = useState(420);
   const [leaving, setLeaving] = useState<Status | null>(null);
-  const restoreFocus = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const focusBack = useRef(false);
 
   const next = useCallback(() => setStep(Math.min(LAST, step + 1)), [setStep, step]);
   const back = useCallback(() => setStep(Math.max(0, step - 1)), [setStep, step]);
@@ -222,19 +239,29 @@ function TourOverlay({
     return () => window.clearTimeout(id);
   }, [leaving, onClose]);
 
-  // Lock page scroll and hand focus back on close.
-  useEffect(() => {
-    restoreFocus.current = document.activeElement as HTMLElement | null;
+  // A modal dialog keeps focus and screen readers inside and hands focus back on close.
+  // A layout effect, because it has to close before React removes it.
+  useLayoutEffect(() => {
+    const el = dialogRef.current;
+    if (!el) return;
+    if (!el.open) el.showModal();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
-      restoreFocus.current?.focus?.();
+      el.close();
     };
   }, []);
 
+  const goBack = () => {
+    focusBack.current = true;
+    back();
+  };
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Alt/Cmd + arrow is the browser's own back and forward.
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "Escape") {
         e.preventDefault();
         exit(step === LAST ? "completed" : "dismissed");
@@ -251,10 +278,13 @@ function TourOverlay({
     return () => window.removeEventListener("keydown", onKey);
   }, [step, next, back, exit]);
 
-  // Move focus to the primary action on every step.
+  // Each step mounts fresh buttons. Land on the primary action, or stay on Back when that's what was pressed.
   useEffect(() => {
     const id = window.setTimeout(() => {
-      cardRef.current?.querySelector<HTMLElement>("[data-tour-primary]")?.focus({ preventScroll: true });
+      const find = (sel: string) => cardRef.current?.querySelector<HTMLElement>(sel);
+      const target = (focusBack.current && find("[data-tour-back]")) || find("[data-tour-primary]");
+      focusBack.current = false;
+      target?.focus({ preventScroll: true });
     }, 60);
     return () => window.clearTimeout(id);
   }, [step]);
@@ -301,14 +331,16 @@ function TourOverlay({
   let arrow: { side: "left" | "top" | "bottom"; offset: number; color?: string } | null = null;
 
   if (mobile) {
-    const bottom = spot && spot.top > vh * 0.55 ? vh - spot.top + 14 : 12;
+    const anchored = spot !== null && spot.top > vh * 0.55;
+    const bottom = anchored ? vh - spot.top + 14 : 12;
     cardStyle = {
       left: 12,
       right: 12,
-      bottom: `calc(${bottom}px + env(safe-area-inset-bottom))`,
+      // Above the tab bar, which already clears the home indicator.
+      bottom: anchored ? bottom : `calc(${bottom}px + env(safe-area-inset-bottom))`,
       maxHeight: `calc(100dvh - ${bottom + 24}px)`,
     };
-    if (spot && spot.top > vh * 0.55) arrow = { side: "bottom", offset: spot.left + spot.width / 2 - 12 };
+    if (anchored) arrow = { side: "bottom", offset: spot.left + spot.width / 2 - 12 };
   } else if (spot && !wide) {
     const cy = spot.top + spot.height / 2;
     const roomRight = vw - (spot.left + spot.width);
@@ -363,14 +395,27 @@ function TourOverlay({
       };
 
   return createPortal(
-    <div
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="tour-title"
+      aria-describedby="tour-desc"
+      onKeyDown={trapTab}
+      onCancel={(e) => {
+        e.preventDefault();
+        exit(step === LAST ? "completed" : "dismissed");
+      }}
+      onClose={() => {
+        // The browser can close it without asking (a second Back gesture on Android, say).
+        if (!dialogRef.current?.open) onClose(step === LAST ? "completed" : "dismissed");
+      }}
       className={cn(
-        "fixed inset-0 z-[90] transition-opacity duration-200",
+        "fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden bg-transparent text-ink transition-opacity duration-200 backdrop:bg-transparent",
         leaving ? "opacity-0" : "animate-fade-in opacity-100",
       )}
     >
-      {/* Click shield: the page stays still while touring */}
-      <div className="absolute inset-0" aria-hidden />
+      <p className="sr-only" aria-live="polite">
+        {stop ? `Step ${step} of ${TOUR_STOPS.length}: ${stop.title}. ${stop.description}` : ""}
+      </p>
 
       {/* Iris spotlight */}
       <div
@@ -386,11 +431,6 @@ function TourOverlay({
       {/* Card */}
       <div
         ref={cardRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="tour-title"
-        aria-describedby="tour-desc"
-        onKeyDown={trapTab}
         style={cardStyle}
         className={cn(
           "fixed flex flex-col rounded-[24px] bg-surface text-ink ring-1 ring-black/[0.06]",
@@ -404,7 +444,7 @@ function TourOverlay({
             <IntroCard onStart={next} onLater={() => exit("dismissed")} />
           ) : step === LAST ? (
             <OutroCard
-              onBack={back}
+              onBack={goBack}
               onFinish={() => exit("completed")}
               compact={mobile}
             />
@@ -414,7 +454,7 @@ function TourOverlay({
               step={step}
               compact={mobile}
               onNext={next}
-              onBack={back}
+              onBack={goBack}
               onSkip={() => exit("dismissed")}
               onJump={setStep}
               onCta={() => exit("completed")}
@@ -422,7 +462,7 @@ function TourOverlay({
           ) : null}
         </div>
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 }
@@ -477,7 +517,7 @@ function Banner({
     <div className="relative shrink-0 overflow-hidden rounded-t-[24px] text-[#f5f1e8]" style={{ backgroundColor: TONES[tone] }}>
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/[0.12]" />
       <div className={cn("flex h-11 items-center justify-between gap-3 border-b border-white/[0.08] pl-5 pr-2", wide ? "sm:pl-8" : "sm:pl-6")}>
-        <span className="flex min-w-0 items-center truncate text-[10.5px] font-medium uppercase tracking-[0.2em] text-white/50">
+        <span className="flex min-w-0 items-center truncate text-[10.5px] font-medium uppercase tracking-[0.2em] text-white/70">
           {label}
         </span>
         <CloseButton onClick={onClose} />
@@ -495,7 +535,7 @@ function SpecRow({ items, wide }: { items: ReactNode[]; wide?: boolean }) {
         <span
           key={i}
           className={cn(
-            "flex min-w-0 flex-1 basis-0 items-center gap-1.5 overflow-hidden whitespace-nowrap px-3.5 text-[11.5px] text-white/60",
+            "flex min-w-0 flex-1 basis-0 items-center gap-1.5 overflow-hidden whitespace-nowrap px-3.5 text-[11.5px] text-white/75",
             i === 0 ? (wide ? "pl-5 sm:pl-8" : "pl-5 sm:pl-6") : "border-l border-white/[0.08]",
           )}
         >
@@ -511,7 +551,7 @@ function Numeral({ n, of }: { n: number; of: number }) {
   return (
     <span className="flex items-start gap-1 leading-none" aria-hidden>
       <span className="font-display text-[54px] leading-[0.78] tracking-[-0.02em] text-white tabular-nums">{pad2(n)}</span>
-      <span className="text-[11px] font-medium tabular-nums text-white/40">/{pad2(of)}</span>
+      <span className="text-[11px] font-medium tabular-nums text-white/70">/{pad2(of)}</span>
     </span>
   );
 }
@@ -628,6 +668,7 @@ function StopCard({
           <button
             type="button"
             onClick={onBack}
+            data-tour-back
             aria-label="Previous"
             className="grid size-10 place-items-center rounded-xl border border-line-strong/80 bg-surface text-ink-soft shadow-[0_1px_2px_rgb(36_42_37/0.05)] transition hover:border-line-strong hover:text-ink active:scale-95"
           >
@@ -645,9 +686,9 @@ function StopCard({
 
 function Footer({ step, onJump, children }: { step: number; onJump: (s: number) => void; children: ReactNode }) {
   return (
-    <div className="mt-auto border-t border-line bg-[#fbf8f1] px-5 pb-4 pt-3.5 sm:px-6">
-      <div className="mb-3 flex items-center gap-3">
-        <div className="flex flex-1 gap-1" role="group" aria-label="Tour progress">
+    <div className="sticky bottom-0 z-10 mt-auto border-t border-line bg-[#fbf8f1] px-5 pb-4 pt-2 sm:px-6">
+      <div className="mb-1.5 flex items-center gap-3">
+        <div className="-mx-0.5 flex flex-1" role="group" aria-label="Tour progress">
           {TOUR_STOPS.map((s, i) => {
             const n = i + 1;
             return (
@@ -658,11 +699,11 @@ function Footer({ step, onJump, children }: { step: number; onJump: (s: number) 
                 aria-label={`Go to ${s.title}`}
                 aria-current={n === step ? "step" : undefined}
                 title={s.title}
-                className="group relative h-4 flex-1"
+                className="group relative h-7 flex-1"
               >
                 <span
                   className={cn(
-                    "absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full transition-all duration-300",
+                    "absolute inset-x-0.5 top-1/2 h-1 -translate-y-1/2 rounded-full transition-all duration-300",
                     n < step && "bg-sage",
                     n === step && "h-1.5 bg-primary",
                     n > step && "bg-line-strong/70 group-hover:bg-sage-soft",
@@ -704,7 +745,7 @@ function IntroCard({ onStart, onLater }: { onStart: () => void; onLater: () => v
               className={cn("border-white/[0.08] px-5 py-5 sm:border-l sm:px-6", i > 0 && "border-l", i === 0 && "pl-5")}
             >
               <p className="font-display text-[40px] leading-[0.85] tracking-[-0.02em] text-white tabular-nums">{n}</p>
-              <p className="mt-2 text-[10.5px] font-medium uppercase tracking-[0.18em] text-white/45">{label}</p>
+              <p className="mt-2 text-[10.5px] font-medium uppercase tracking-[0.18em] text-white/70">{label}</p>
             </div>
           ))}
         </div>
@@ -715,7 +756,7 @@ function IntroCard({ onStart, onLater }: { onStart: () => void; onLater: () => v
           Welcome to <em className="text-wine">{BRAND.name}</em>.
         </h2>
         <p id="tour-desc" className="mx-auto mt-2.5 max-w-[440px] text-[14px] leading-relaxed text-ink-soft">
-          There&apos;s a lot in here. Take a short tour to see what each part does and how to get the most out of it.
+          There’s a lot in here. Take a short tour to see what each part does and how to get the most out of it.
         </p>
 
         <div className="mt-5 grid gap-2.5 text-left sm:grid-cols-3">
@@ -744,7 +785,7 @@ function IntroCard({ onStart, onLater }: { onStart: () => void; onLater: () => v
         </div>
       </div>
 
-      <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-line bg-[#fbf8f1] px-5 py-4 sm:px-8">
+      <div className="sticky bottom-0 z-10 mt-auto flex flex-wrap items-center gap-3 border-t border-line bg-[#fbf8f1] px-5 py-4 sm:px-8">
         <span className="hidden items-center gap-1.5 text-[12px] text-muted sm:inline-flex">
           Press <Kbd>?</Kbd> anytime to reopen
         </span>
@@ -807,11 +848,17 @@ function OutroCard({
       <div className="px-5 pb-5 pt-5 sm:px-8 sm:pt-6">
         <div className="text-center">
           <h2 id="tour-title" className="font-display text-[34px] leading-[1.05] tracking-[-0.02em] text-ink sm:text-[40px]">
-            You&apos;re all <em className="text-wine">set</em>.
+            You’re all <em className="text-wine">set</em>.
           </h2>
           <p id="tour-desc" className="mx-auto mt-2 max-w-[440px] text-[13.5px] leading-relaxed text-ink-soft">
-            Pick a place to start. You can replay this tour from <strong className="font-semibold text-ink">Product tour</strong> in
-            the sidebar, or by pressing <Kbd>?</Kbd>
+            Pick a place to start. You can replay this tour from <strong className="font-semibold text-ink">Product tour</strong> in{" "}
+            {compact ? (
+              "the menu."
+            ) : (
+              <>
+                the sidebar, or by pressing <Kbd>?</Kbd>
+              </>
+            )}
           </p>
         </div>
 
@@ -840,10 +887,11 @@ function OutroCard({
         </div>
       </div>
 
-      <div className="mt-auto flex items-center gap-2 border-t border-line bg-[#fbf8f1] px-5 py-4 sm:px-8">
+      <div className="sticky bottom-0 z-10 mt-auto flex items-center gap-2 border-t border-line bg-[#fbf8f1] px-5 py-4 sm:px-8">
         <button
           type="button"
           onClick={onBack}
+          data-tour-back
           className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-[13.5px] font-medium text-ink-soft transition hover:bg-cream hover:text-ink"
         >
           <ArrowLeft className="size-4" />
@@ -878,7 +926,7 @@ function CloseButton({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       aria-label="Close tour"
-      className="grid size-8 shrink-0 place-items-center rounded-lg text-white/50 transition hover:bg-white/[0.08] hover:text-white"
+      className="grid size-8 shrink-0 place-items-center rounded-lg text-white/70 transition hover:bg-white/[0.08] hover:text-white"
     >
       <X className="size-4" />
     </button>
