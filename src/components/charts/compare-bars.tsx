@@ -31,7 +31,7 @@ export function CompareBars({
   className?: string;
 }) {
   const max = Math.max(baseline ?? 0, ...rows.map((r) => r.value)) * 1.08 || 1;
-  const topKey = rows.filter((r) => r.n >= minN).sort((a, b) => b.value - a.value)[0]?.key;
+  const topKey = rows.filter((r) => r.n >= minN && r.value > 0).sort((a, b) => b.value - a.value)[0]?.key;
 
   return (
     <div className={cn("space-y-3", className)}>
@@ -41,7 +41,7 @@ export function CompareBars({
         return (
           <div key={r.key}>
             <div className="mb-1.5 flex items-baseline justify-between gap-3 text-[13px]">
-              <span className={cn("min-w-0 truncate", top ? "font-medium text-ink" : "text-ink-soft", weak && "text-muted")}>
+              <span className={cn("min-w-0 [overflow-wrap:anywhere]", top ? "font-medium text-ink" : "text-ink-soft", weak && "text-muted")}>
                 {r.label}
               </span>
               <span className="flex shrink-0 items-baseline gap-2 tabular-nums">

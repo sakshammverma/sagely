@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Lightbulb, MessageCircle, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { Badge, Card, Progress } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
+import { postJson } from "@/lib/api";
 import {
   INSIGHT_MIN_POSTS,
   aggregateForAI,
@@ -27,28 +29,37 @@ type AiRec = { title: string; detail: string; basedOn: string; confidence: Confi
 export function InsightsSection({ posts, aiAllowed }: { posts: PublishedPost[]; aiAllowed: boolean }) {
   const insights = useMemo(() => generateInsights(posts), [posts]);
   const progress = dataProgress(posts);
-  const [ai, setAi] = useState<{ state: "idle" | "loading" | "done" | "error"; recs?: AiRec[]; error?: string }>({
-    state: "idle",
+  const payload = useMemo(() => {
+    const p = aggregateForAI(posts);
+    // The API takes rates up to 100%; a mistyped post can push a group past that.
+    const cap = <T extends { avgER: number }>(x: T): T => ({ ...x, avgER: Math.min(100, x.avgER) });
+    return { totals: cap(p.totals), groups: p.groups.map(cap) };
+  }, [posts]);
+  const payloadKey = JSON.stringify(payload);
+  const [ai, setAi] = useState<{ loading: boolean; error?: string; result?: { recs: AiRec[]; payloadKey: string } }>({
+    loading: false,
   });
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
 
   async function askAI() {
-    setAi({ state: "loading" });
-    try {
-      const res = await fetch("/api/insights", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(aggregateForAI(posts)),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        setAi({ state: "error", error: data?.error?.message ?? "Couldn’t get recommendations. Please try again." });
-        return;
-      }
-      setAi({ state: "done", recs: data.recommendations });
-    } catch {
-      setAi({ state: "error", error: "Network error — check your connection and retry." });
+    request.current?.abort();
+    const ctrl = new AbortController();
+    request.current = ctrl;
+    setAi((s) => ({ loading: true, result: s.result }));
+    const res = await postJson<{ recommendations: AiRec[] }>("/api/insights", payload, ctrl.signal);
+    if (ctrl.signal.aborted) return;
+    if (res.ok && Array.isArray(res.recommendations)) {
+      setAi({ loading: false, result: { recs: res.recommendations, payloadKey } });
+    } else {
+      const error = res.ok ? undefined : res.error?.message;
+      setAi((s) => ({ loading: false, result: s.result, error: error ?? "Please try again in a moment." }));
     }
   }
+
+  // Removing posts can drop below the minimum, where asking is no longer offered.
+  const canAsk = progress.insightsNeeded === 0 && aiAllowed;
+  const stale = Boolean(ai.result && ai.result.payloadKey !== payloadKey);
 
   return (
     <section aria-labelledby="insights-h" className="space-y-4">
@@ -57,12 +68,12 @@ export function InsightsSection({ posts, aiAllowed }: { posts: PublishedPost[]; 
         title="What’s working for you"
         description="Patterns found in your own posts — with the evidence behind each one."
         action={
-          progress.insightsNeeded === 0 && aiAllowed ? (
+          canAsk ? (
             <Button
               size="sm"
               variant="secondary"
               leading={<Sparkles className="size-3.5 text-primary" />}
-              loading={ai.state === "loading"}
+              loading={ai.loading}
               onClick={askAI}
             >
               Ask AI for recommendations
@@ -70,6 +81,38 @@ export function InsightsSection({ posts, aiAllowed }: { posts: PublishedPost[]; 
           ) : null
         }
       />
+
+      <p role="status" className="sr-only">
+        {ai.loading ? "Getting AI recommendations…" : canAsk && ai.result && !ai.error ? "AI recommendations ready." : ""}
+      </p>
+      {canAsk && ai.error ? <LoadError title="Couldn’t get recommendations" message={ai.error} onRetry={askAI} /> : null}
+      {canAsk && ai.result ? (
+        <Card className="border-primary/25 bg-accent-soft/40 p-5 sm:p-6">
+          <h3 className="flex flex-wrap items-center gap-x-2 text-[13px] font-semibold text-primary">
+            <Sparkles className="size-4 shrink-0" /> AI recommendations
+            <span className="font-normal text-muted">· from aggregated stats only</span>
+          </h3>
+          {stale ? (
+            <p className="mt-2 text-[12.5px] text-warn">Your numbers have changed since these were written. Ask again to refresh them.</p>
+          ) : null}
+          {ai.result.recs.length ? (
+            <ul className="mt-4 space-y-4">
+              {ai.result.recs.map((r, idx) => (
+                <li key={idx} className="border-t border-line/70 pt-4 first:border-0 first:pt-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[14px] font-semibold text-ink">{r.title}</span>
+                    <Badge tone={(CONF[r.confidence] ?? CONF.low).tone}>{(CONF[r.confidence] ?? CONF.low).label}</Badge>
+                  </div>
+                  <p className="mt-1 text-[13.5px] leading-relaxed text-ink-soft">{r.detail}</p>
+                  <p className="mt-1 text-[12px] text-muted">Based on: {r.basedOn}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-3 text-[13px] text-muted">The data doesn’t support a specific recommendation yet.</p>
+          )}
+        </Card>
+      ) : null}
 
       {progress.insightsNeeded > 0 ? (
         <Card className="p-5 sm:p-6">
@@ -85,7 +128,7 @@ export function InsightsSection({ posts, aiAllowed }: { posts: PublishedPost[]; 
                 We only surface a pattern once there’s enough of your own data to back it — at least {INSIGHT_MIN_POSTS} posts
                 with impressions, and 3+ posts in any group we compare.
               </p>
-              <Progress value={(progress.measured / INSIGHT_MIN_POSTS) * 100} className="mt-4 max-w-sm" />
+              <Progress value={(progress.measured / INSIGHT_MIN_POSTS) * 100} label="Posts with impressions" className="mt-4 max-w-sm" />
               <p className="mt-1.5 text-[12px] tabular-nums text-muted">
                 {progress.measured} of {INSIGHT_MIN_POSTS} posts
               </p>
@@ -104,34 +147,6 @@ export function InsightsSection({ posts, aiAllowed }: { posts: PublishedPost[]; 
           ))}
         </div>
       )}
-
-      {ai.state === "error" ? (
-        <p className="rounded-xl border border-danger/20 bg-danger-soft px-4 py-3 text-[13px] text-danger">{ai.error}</p>
-      ) : null}
-      {ai.state === "done" && ai.recs ? (
-        <Card className="border-primary/25 bg-accent-soft/40 p-5 sm:p-6">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-primary">
-            <Sparkles className="size-4" /> AI recommendations
-            <span className="font-normal text-muted">· from aggregated stats only</span>
-          </div>
-          {ai.recs.length ? (
-            <ul className="mt-4 space-y-4">
-              {ai.recs.map((r, idx) => (
-                <li key={idx} className="border-t border-line/70 pt-4 first:border-0 first:pt-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[14px] font-semibold text-ink">{r.title}</span>
-                    <Badge tone={CONF[r.confidence].tone}>{CONF[r.confidence].label}</Badge>
-                  </div>
-                  <p className="mt-1 text-[13.5px] leading-relaxed text-ink-soft">{r.detail}</p>
-                  <p className="mt-1 text-[12px] text-muted">Based on: {r.basedOn}</p>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 text-[13px] text-muted">The data doesn’t support a specific recommendation yet.</p>
-          )}
-        </Card>
-      ) : null}
 
       <p className="text-[12px] leading-relaxed text-muted">
         These are correlations in your own data, not proof of cause — audience, timing and topic all overlap. Treat each one as an
@@ -156,7 +171,7 @@ function InsightCard({ insight }: { insight: Insight }) {
         <Icon className="size-4" />
       </div>
       <div className="min-w-0">
-        <p className="text-[14px] font-medium leading-snug text-ink">{insight.text}</p>
+        <p className="text-[14px] font-medium leading-snug text-ink [overflow-wrap:anywhere]">{insight.text}</p>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">{insight.evidence}</p>
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           <Badge tone={c.tone}>{c.label}</Badge>

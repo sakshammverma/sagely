@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { FlaskConical, Plus, X } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { LogPublishedDialog } from "@/components/app/log-published-dialog";
@@ -25,28 +26,39 @@ export function PerformanceView() {
   const examples = useMemo(() => (example ? examplePosts() : []), [example]);
 
   const posts = example ? examples : ws.published;
+  // One unreadable date would blank the weekly trend and break weekday grouping. The table still lists the post.
+  const dated = useMemo(() => posts.filter((p) => !Number.isNaN(new Date(p.publishedAt).getTime())), [posts]);
   const isPro = canUse(ws.plan, "performanceIntelligence");
   // Example mode previews Pro sections so people can see what they unlock.
   const unlocked = isPro || example;
+
+  const page = useRef<HTMLDivElement>(null);
+  const banner = useRef<HTMLDivElement>(null);
+  // The pressed button disappears and the page changes length, so start again from the top.
+  function showExample(on: boolean) {
+    flushSync(() => setExample(on));
+    (on ? banner : page).current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }
 
   const header = (
     <PageHeader
       eyebrow={
         <span className="flex items-center gap-2">
           <Badge tone="green">Performance Intelligence</Badge>
-          {!isPro ? <Badge tone="outline">Pro</Badge> : null}
+          {hydrated && !isPro ? <Badge tone="outline">Pro</Badge> : null}
         </span>
       }
       title="What your audience responds to"
       description="Track your published posts, see which hooks, topics, formats and styles perform best — and feed it back into every new post."
       actions={
         example ? (
-          <Button variant="secondary" leading={<X className="size-4" />} onClick={() => setExample(false)}>
+          <Button variant="secondary" leading={<X className="size-4" />} onClick={() => showExample(false)}>
             Exit example
           </Button>
         ) : ws.published.length ? (
           <>
-            <Button variant="ghost" leading={<FlaskConical className="size-4" />} onClick={() => setExample(true)}>
+            <Button variant="ghost" leading={<FlaskConical className="size-4" />} onClick={() => showExample(true)}>
               Example data
             </Button>
             <Button leading={<Plus className="size-4" />} onClick={() => setDialog({ open: true })}>
@@ -73,12 +85,18 @@ export function PerformanceView() {
   }
 
   return (
-    <div className="pb-12">
+    <div ref={page} tabIndex={-1} className="pb-12 outline-none">
       {header}
 
       {example ? (
-        <div className="mb-8 flex flex-col gap-3 rounded-2xl border border-warn/30 bg-warn-soft/70 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
+        <div
+          ref={banner}
+          tabIndex={-1}
+          role="region"
+          aria-label="Example data notice"
+          className="mb-8 flex flex-col gap-3 rounded-2xl border border-warn/30 bg-warn-soft/70 px-4 py-3.5 outline-none sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex flex-col items-start gap-2 sm:flex-row sm:gap-3">
             <DemoBadge label="Example data" className="mt-0.5" />
             <p className="text-[13px] leading-relaxed text-ink-soft">
               <span className="font-semibold">Example data — not your posts.</span> 16 fictional posts showing how Performance
@@ -86,7 +104,7 @@ export function PerformanceView() {
               {!isPro ? " Breakdowns and insights are Pro features, unlocked here for preview." : ""}
             </p>
           </div>
-          <Button size="sm" variant="secondary" onClick={() => setExample(false)}>
+          <Button size="sm" variant="secondary" onClick={() => showExample(false)}>
             Exit example
           </Button>
         </div>
@@ -94,7 +112,7 @@ export function PerformanceView() {
 
       {posts.length === 0 ? (
         <div className="space-y-10">
-          <EmptyLoop onLog={() => setDialog({ open: true })} onExample={() => setExample(true)} />
+          <EmptyLoop onLog={() => setDialog({ open: true })} onExample={() => showExample(true)} />
           <section className="space-y-4">
             <SectionTitle title="Where your numbers come from" description="Analytics imports and what’s available today." />
             <AnalyticsIntegrations />
@@ -102,14 +120,14 @@ export function PerformanceView() {
         </div>
       ) : (
         <div className="space-y-12">
-          <OverviewSection posts={posts} />
+          <OverviewSection posts={dated} />
 
           <Locked
             locked={!unlocked}
             title="Insights are a Pro feature"
             reason="See which patterns consistently work for your audience, with sample sizes and confidence for every insight."
           >
-            <InsightsSection posts={posts} aiAllowed={unlocked} />
+            <InsightsSection key={example ? "example" : "own"} posts={dated} aiAllowed={unlocked} />
           </Locked>
 
           <Locked
@@ -117,7 +135,7 @@ export function PerformanceView() {
             title="Hook intelligence is a Pro feature"
             reason="Find out whether curiosity, contrarian, personal or number-led hooks work best for you."
           >
-            <HookIntelligence posts={posts} />
+            <HookIntelligence posts={dated} />
           </Locked>
 
           <section className="space-y-4">
@@ -127,13 +145,14 @@ export function PerformanceView() {
               title="Topic, format & style intelligence"
               reason="Compare topics, formats and writing styles — including your own Brand Voice — by real engagement."
             >
-              <Breakdowns posts={posts} />
+              <Breakdowns posts={dated} />
             </Locked>
           </section>
 
-          <GenerationContextCard posts={posts} example={example} />
+          <GenerationContextCard posts={dated} example={example} />
 
           <PostsTable
+            key={example ? "example-posts" : "own-posts"}
             posts={posts}
             readOnly={example}
             onLog={() => setDialog({ open: true })}

@@ -19,6 +19,7 @@ export function GenerationContextCard({ posts, example }: { posts: PublishedPost
   const { open } = useUpgrade();
   const allowed = canUse(ws.plan, "performanceGeneration");
   const ctx = useMemo(() => buildPerformanceContext(posts), [posts]);
+  const on = ws.preferences.usePerformanceInsights;
   const { contextNeeded } = dataProgress(posts);
 
   const rows: [string, string[]][] = ctx
@@ -51,17 +52,18 @@ export function GenerationContextCard({ posts, example }: { posts: PublishedPost
         <div className="shrink-0 md:w-52">
           {allowed ? (
             <Switch
-              checked={ws.preferences.usePerformanceInsights}
+              checked={on}
+              ariaLabel="Learn from my results when generating"
               onChange={(v) => workspace.setUsePerformanceInsights(v)}
-              label={ws.preferences.usePerformanceInsights ? "On" : "Off"}
+              label={on ? "On" : "Off"}
             />
           ) : (
             <button
               type="button"
               onClick={() => open("Performance-informed generation uses what has worked for your audience to shape every new post.")}
-              className="text-[13px] font-medium text-primary underline-offset-4 hover:underline"
+              className="-my-1.5 py-1.5 text-[13px] font-medium text-primary underline-offset-4 hover:underline"
             >
-              Unlock with Pro →
+              Unlock with Pro <span aria-hidden>→</span>
             </button>
           )}
         </div>
@@ -74,18 +76,23 @@ export function GenerationContextCard({ posts, example }: { posts: PublishedPost
         {ctx ? (
           <>
             <p className="text-[12.5px] text-muted">
-              Context sent with each generation · based on <span className="font-medium text-ink">{ctx.sampleSize} posts</span>
+              {allowed && on && !example ? "Context sent with each generation" : "Context that would be sent with each generation"} · based on <span className="font-medium text-ink">{ctx.sampleSize} posts</span>
             </p>
             <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
               {rows.map(([k, v]) => (
                 <div key={k} className="flex gap-2 text-[13px]">
                   <dt className="w-20 shrink-0 text-muted">{k}</dt>
-                  <dd className="text-ink">{v.length ? v.join(", ") : <span className="text-faint">No clear winner yet</span>}</dd>
+                  <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{v.length ? v.join(", ") : <span className="text-faint">No clear winner yet</span>}</dd>
                 </div>
               ))}
             </dl>
             <Disclosure title="Exact payload" description="What the AI receives — no post text beyond your top 3 hooks." className="mt-4">
-              <pre className="thin-scroll max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-ink-soft">
+              <pre
+                tabIndex={0}
+                role="region"
+                aria-label="Exact payload"
+                className="thin-scroll max-h-72 overflow-auto whitespace-pre-wrap font-mono text-[11.5px] leading-relaxed text-ink-soft"
+              >
                 {JSON.stringify(ctx, null, 2)}
               </pre>
             </Disclosure>

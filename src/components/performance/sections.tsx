@@ -69,7 +69,7 @@ export function OverviewSection({ posts }: { posts: PublishedPost[] }) {
   const chartData = trend.map((t) => ({
     label: `Week of ${t.label}`,
     value: metric === "impressions" ? (t.n ? t.impressions : null) : t.avgER,
-    sub: `${t.n} post${t.n === 1 ? "" : "s"}`,
+    sub: t.n ? `${t.n} post${t.n === 1 ? "" : "s"}` : undefined,
   }));
 
   return (
@@ -92,8 +92,9 @@ export function OverviewSection({ posts }: { posts: PublishedPost[] }) {
       <div className="grid gap-3 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader
+            className="flex-wrap"
             title="Trend over time"
-            description="Weekly totals from the posts you’ve logged."
+            description={metric === "impressions" ? "Weekly totals from the posts you’ve logged." : "Weekly average across the posts you’ve logged."}
             action={
               <Segmented
                 size="sm"
@@ -122,11 +123,17 @@ export function OverviewSection({ posts }: { posts: PublishedPost[] }) {
           {o.best ? (
             <div className="flex flex-1 flex-col px-5 pb-5 pt-4 sm:px-6">
               <div className="flex items-center gap-2 text-[12px] text-muted">
-                <TargetIcon platform={o.best.platform} className="size-3.5" />
-                {new Date(o.best.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                {o.best.topic ? <span>· {o.best.topic}</span> : null}
+                <TargetIcon platform={o.best.platform} className="size-3.5 shrink-0" />
+                <span className="shrink-0">
+                  {new Date(o.best.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                </span>
+                {o.best.topic ? <span className="min-w-0 [overflow-wrap:anywhere]">· {o.best.topic}</span> : null}
               </div>
-              <blockquote className="mt-3 flex-1 font-display text-[21px] leading-snug text-ink">“{o.best.hook}”</blockquote>
+              <div className="mt-3 flex-1">
+                <blockquote className="line-clamp-6 [overflow-wrap:anywhere] font-display text-[21px] leading-snug text-ink">
+                  “{o.best.hook || o.best.content.slice(0, 120)}”
+                </blockquote>
+              </div>
               <div className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-4 text-center">
                 <Stat label="ER" value={formatER(o.best.er)} highlight />
                 <Stat label="Impr." value={formatCount(o.best.metrics.impressions ?? 0)} />
@@ -158,7 +165,7 @@ export function SectionTitle({ id, title, description, action }: { id?: string; 
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 id={id} className="font-display text-[26px] leading-tight text-ink">
+        <h2 id={id} tabIndex={id ? -1 : undefined} className="font-display text-[26px] leading-tight text-ink outline-none">
           {title}
         </h2>
         {description ? <p className="mt-0.5 text-[13.5px] text-muted">{description}</p> : null}
@@ -177,7 +184,7 @@ export function HookIntelligence({ posts }: { posts: PublishedPost[] }) {
   const ranked = HOOK_CATEGORIES.filter((h) => h.value !== "other" || groups.has("other")).sort(
     (a, b) => (groups.get(b.value)?.avgER ?? -1) - (groups.get(a.value)?.avgER ?? -1),
   );
-  const topKey = ranked.find((h) => (groups.get(h.value)?.n ?? 0) >= 2)?.value;
+  const topKey = ranked.find((h) => (groups.get(h.value)?.n ?? 0) >= 2 && (groups.get(h.value)?.avgER ?? 0) > 0)?.value;
   const maxER = Math.max(1, ...Array.from(groups.values()).map((g) => g.avgER));
 
   // A real hook from the user's own data for each category, if any.
@@ -202,14 +209,14 @@ export function HookIntelligence({ posts }: { posts: PublishedPost[] }) {
               key={h.value}
               className={cn(
                 "relative overflow-hidden p-5 transition-shadow hover:shadow-lift",
+                !g && "bg-canvas/40",
                 top && "border-primary/35 bg-[linear-gradient(180deg,#f3f7f1,#fffefa_60%)]",
-                !g && "opacity-70",
               )}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <HookGlyph category={h.value} />
-                  <span className="text-[14px] font-semibold text-ink">{h.label}</span>
+                  <h3 className="text-[14px] font-semibold text-ink">{h.label}</h3>
                 </div>
                 {top ? (
                   <Badge tone="green">
@@ -217,7 +224,7 @@ export function HookIntelligence({ posts }: { posts: PublishedPost[] }) {
                   </Badge>
                 ) : null}
               </div>
-              <p className="mt-3 line-clamp-2 min-h-[2.6em] text-[13px] italic leading-snug text-ink-soft">
+              <p className="mt-3 line-clamp-2 min-h-[2.6em] [overflow-wrap:anywhere] text-[13px] italic leading-snug text-ink-soft">
                 {mine ? `“${mine}”` : h.example ? <span className="text-muted">e.g. “{h.example}”</span> : null}
               </p>
               {g ? (
@@ -235,7 +242,9 @@ export function HookIntelligence({ posts }: { posts: PublishedPost[] }) {
                         )}
                       >
                         {lift > 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-                        {Math.round(Math.abs(lift) * 100)}% vs avg
+                        {Math.round(Math.abs(lift) * 100)}% <span className="sr-only">{lift > 0 ? "above" : "below"}</span>
+                        <span aria-hidden>vs avg</span>
+                        <span className="sr-only">average</span>
                       </span>
                     ) : g.n < 2 ? (
                       <span className="text-[11px] text-faint">Too few posts</span>
@@ -270,7 +279,7 @@ function HookGlyph({ category }: { category: string }) {
     other: "·",
   };
   return (
-    <span className="grid size-7 place-items-center rounded-lg bg-accent-soft font-display text-[15px] text-primary">
+    <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft font-display text-[15px] text-primary">
       {glyph[category] ?? "·"}
     </span>
   );
@@ -328,7 +337,7 @@ export function Breakdowns({ posts }: { posts: PublishedPost[] }) {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {weekdays.slice(0, 3).map((g, i) => (
                   <Badge key={g.key} tone={i === 0 ? "green" : "neutral"}>
-                    {g.label} · {formatER(g.avgER)} <span className="opacity-60">n={g.n}</span>
+                    {g.label} · {formatER(g.avgER)} <span className="font-normal">n={g.n}</span>
                   </Badge>
                 ))}
               </div>

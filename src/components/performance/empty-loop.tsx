@@ -13,7 +13,7 @@ export function EmptyLoop({ onLog, onExample }: { onLog: () => void; onExample: 
   return (
     <Card className="paper overflow-hidden">
       <div className="px-6 pb-8 pt-9 text-center sm:px-10">
-        <h2 className="mx-auto max-w-xl font-display text-[32px] leading-tight text-ink sm:text-[38px]">
+        <h2 id="loop-h" tabIndex={-1} className="mx-auto max-w-xl font-display text-[32px] leading-tight text-ink outline-none sm:text-[38px]">
           Every post you log makes the next one better.
         </h2>
         <p className="mx-auto mt-3 max-w-lg text-[14.5px] leading-relaxed text-muted">

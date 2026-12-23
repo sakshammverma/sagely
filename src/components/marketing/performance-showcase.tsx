@@ -69,7 +69,7 @@ export function PerformanceShowcase() {
           eyebrow="Performance Intelligence"
           title={
             <>
-              Learns what works <span className="italic text-primary">for your audience.</span>
+              Learns what works <span className="italic text-wine">for your audience.</span>
             </>
           }
           description="Log how your posts perform and Sagely finds the hooks, topics, formats and styles your audience responds to, then uses them to shape your next drafts."
@@ -139,7 +139,8 @@ export function PerformanceShowcase() {
       <div className="mt-4 grid gap-4 md:grid-cols-3">
         {INSIGHTS.map((ins, i) => (
           <Reveal key={ins.text} delay={i * 90} className="rounded-[var(--radius-card)] border border-line bg-surface p-5 shadow-soft">
-            <p className="text-[14.5px] leading-relaxed text-ink">{ins.text}</p>
+            <ExampleTag />
+            <p className="mt-3 text-[14.5px] leading-relaxed text-ink">{ins.text}</p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-medium text-primary-deep">{ins.meta}</span>
               <span className="text-[11px] text-faint">Correlation, not causation</span>
