@@ -3,8 +3,9 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { headers } from "next/headers";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { dbHandle, getDb, schema } from "./db";
+import { emailEnabled, sendActionEmail } from "./email";
 import { ApiError } from "./http";
 import { ensureProfile } from "./social/profile-bootstrap";
 
@@ -29,7 +30,52 @@ function build(db: ReturnType<typeof dbHandle>["db"]) {
         rateLimit: schema.rateLimit,
       },
     }),
-    emailAndPassword: { enabled: true, minPasswordLength: 8, maxPasswordLength: 128, autoSignIn: true },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 8,
+      maxPasswordLength: 128,
+      autoSignIn: true,
+      revokeSessionsOnPasswordReset: true,
+      // Sent after the response, so timing doesn't reveal whether an account exists.
+      ...(emailEnabled()
+        ? {
+            sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
+              after(() =>
+                sendActionEmail({
+                  to: user.email,
+                  subject: "Reset your Sagely password",
+                  heading: "Reset your password",
+                  body: "Someone asked to reset the password for this Sagely account. Choose a new one with the button below. The link works for one hour.",
+                  cta: "Choose a new password",
+                  url,
+                  footer: "If this wasn’t you, ignore this email. Your password stays the same.",
+                }),
+              );
+            },
+          }
+        : {}),
+    },
+    ...(emailEnabled()
+      ? {
+          emailVerification: {
+            sendOnSignUp: true,
+            expiresIn: 60 * 60 * 24,
+            sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) => {
+              after(() =>
+                sendActionEmail({
+                  to: user.email,
+                  subject: "Confirm your email for Sagely",
+                  heading: "Confirm your email",
+                  body: "Welcome to Sagely. Confirm this address so you can recover your account if you ever forget your password. The link works for 24 hours.",
+                  cta: "Confirm email",
+                  url,
+                  footer: "If you didn’t create a Sagely account, you can ignore this email.",
+                }),
+              );
+            },
+          },
+        }
+      : {}),
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
     rateLimit: { enabled: true, storage: "database", window: 60, max: 60 },
     databaseHooks: {
@@ -56,7 +102,7 @@ export function getAuth(): Auth {
   return g.__sagelyAuth.auth;
 }
 
-export type SessionUser = { id: string; name: string; email: string };
+export type SessionUser = { id: string; name: string; email: string; emailVerified: boolean };
 
 /** Current user or null. Safe to call from server components and route handlers. */
 export async function getSessionUser(): Promise<SessionUser | null> {
@@ -65,7 +111,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   await getDb();
   const s = await getAuth().api.getSession({ headers: await headers() });
   if (!s) return null;
-  return { id: s.user.id, name: s.user.name, email: s.user.email };
+  return { id: s.user.id, name: s.user.name, email: s.user.email, emailVerified: s.user.emailVerified };
 }
 
 /** For API routes: the current user or a 401. */
