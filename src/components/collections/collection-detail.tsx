@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Copy, ExternalLink, FolderMinus, ImageIcon, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useMe } from "@/components/app/me";
+import { PageHeader } from "@/components/app/page-header";
 import { SignedOutPrompt } from "@/components/feed/feed-parts";
 import { shareUrl, useCollections } from "@/components/feed/client";
 import { SaveComposer } from "@/components/feed/save-composer";
@@ -13,11 +14,14 @@ import type { CollectionDTO, OwnerBookmarkDTO } from "@/components/feed/types";
 import { PlatformGlyph, ReelThumb } from "@/components/social/reel-card";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Card, EmptyState, fieldClass } from "@/components/ui/primitives";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, Segmented } from "@/components/ui/interactive";
+import { LoadError } from "@/components/ui/load-error";
 import { useToast } from "@/components/ui/toast";
 import { getJson, requestJson } from "@/lib/api";
 import { categoryMeta } from "@/lib/feed-categories";
 import type { CollectionVisibility } from "@/lib/social-types";
+import type { ApiErrorBody } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CollectionCover } from "./cover";
 import { CollectionFormDialog, VisibilityPicker } from "./collection-form";
@@ -26,36 +30,69 @@ import { VisibilityBadge } from "./visibility";
 export function CollectionDetail({ id }: { id: string }) {
   const me = useMe();
   if (me.loading) return <DetailSkeleton />;
-  if (!me.data?.user) {
+  if (!me.data) {
     return (
-      <SignedOutPrompt
-        next={`/app/collections/${id}`}
-        title="Sign in to manage this collection"
-        body="Collections belong to your account. Sign in to view and edit it."
-      />
+      <DetailError title="Couldn’t check your account">
+        <LoadError title="Couldn’t check your account" message="Check your connection and try again." onRetry={me.refresh} />
+      </DetailError>
+    );
+  }
+  if (!me.data.user) {
+    return (
+      <>
+        <PageHeader title="Collections" />
+        <SignedOutPrompt
+          next={`/app/collections/${id}`}
+          title="Sign in to manage this collection"
+          body="Collections belong to your account. Sign in to view and edit it."
+        />
+      </>
     );
   }
   return <SignedInDetail id={id} username={me.data.profile?.username ?? null} />;
+}
+
+function BackLink() {
+  return (
+    <div>
+      <Link href="/app/collections" className="-my-1.5 inline-flex items-center gap-1.5 py-1.5 text-[13px] font-medium text-muted hover:text-ink">
+        <ArrowLeft className="size-4" /> Collections
+      </Link>
+    </div>
+  );
+}
+
+function DetailError({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="space-y-6">
+      <BackLink />
+      <h1 className="sr-only">{title}</h1>
+      {children}
+    </div>
+  );
 }
 
 function SignedInDetail({ id, username }: { id: string; username: string | null }) {
   const router = useRouter();
   const toast = useToast();
   const [collection, setCollection] = useState<CollectionDTO | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ApiErrorBody | null>(null);
   const [version, setVersion] = useState(0);
   const { collections, refresh: refreshAll } = useCollections(true);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resettingCover, setResettingCover] = useState(false);
 
   useEffect(() => {
     const ctrl = new AbortController();
     getJson<{ collection: CollectionDTO }>(`/api/collections/${id}`, ctrl.signal).then((r) => {
       if (ctrl.signal.aborted) return;
-      if (r.ok) setCollection(r.collection);
-      else setError(r.error.message);
+      if (r.ok) {
+        setCollection(r.collection);
+        setError(null);
+      } else setError(r.error);
     });
     return () => ctrl.abort();
   }, [id, version]);
@@ -88,25 +125,45 @@ function SignedInDetail({ id, username }: { id: string; username: string | null 
   async function del() {
     setBusy(true);
     const r = await requestJson<object>("DELETE", `/api/collections/${id}`);
-    setBusy(false);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) {
+      setBusy(false);
+      return toast(r.error.message, "error");
+    }
+    // Stay busy until the page changes, so the deleted collection can’t be deleted again.
     toast("Collection deleted — your saves are still in My Feed");
     router.push("/app/collections");
   }
 
-  if (error) {
+  if (error?.code === "not_found" && !busy) {
     return (
-      <Card>
-        <EmptyState
-          title="Collection not found"
-          description={error}
-          action={
-            <LinkButton href="/app/collections" variant="secondary">
-              Back to collections
-            </LinkButton>
-          }
+      <DetailError title="Collection not found">
+        <Card>
+          <EmptyState
+            title="Collection not found"
+            description={error.message}
+            action={
+              <LinkButton href="/app/collections" variant="secondary">
+                Back to collections
+              </LinkButton>
+            }
+          />
+        </Card>
+      </DetailError>
+    );
+  }
+  // A failed background refresh keeps showing the collection we already have.
+  if (error && !collection) {
+    return (
+      <DetailError title="Couldn’t load this collection">
+        <LoadError
+          title="Couldn’t load this collection"
+          message={error.message}
+          onRetry={() => {
+            setError(null);
+            setVersion((v) => v + 1);
+          }}
         />
-      </Card>
+      </DetailError>
     );
   }
   if (!collection) return <DetailSkeleton />;
@@ -115,9 +172,7 @@ function SignedInDetail({ id, username }: { id: string; username: string | null 
 
   return (
     <div className="space-y-6">
-      <Link href="/app/collections" className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted hover:text-ink">
-        <ArrowLeft className="size-4" /> Collections
-      </Link>
+      <BackLink />
 
       <div className="grid gap-5 md:grid-cols-[260px_minmax(0,1fr)] md:items-end">
         <CollectionCover
@@ -136,8 +191,8 @@ function SignedInDetail({ id, username }: { id: string; username: string | null 
               </span>
             ) : null}
           </div>
-          <h1 className="font-display text-[38px] leading-[1.05] tracking-[-0.015em] text-ink sm:text-[46px]">{collection.name}</h1>
-          {collection.description ? <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-muted">{collection.description}</p> : null}
+          <h1 className="font-display text-[38px] leading-[1.05] tracking-[-0.015em] text-ink break-words sm:text-[46px]">{collection.name}</h1>
+          {collection.description ? <p className="mt-2 max-w-2xl whitespace-pre-line break-words text-[14.5px] leading-relaxed text-muted">{collection.description}</p> : null}
           <p className="mt-2 text-[12.5px] tabular-nums text-muted">
             {collection.itemCount} reel{collection.itemCount === 1 ? "" : "s"}
             {collection.hiddenCount ? ` · ${collection.hiddenCount} hidden from public` : ""}
@@ -150,7 +205,15 @@ function SignedInDetail({ id, username }: { id: string; username: string | null 
               Edit
             </Button>
             {collection.coverBookmarkId ? (
-              <Button variant="ghost" onClick={() => patch({ coverBookmarkId: null }, "Cover reset")}>
+              <Button
+                variant="ghost"
+                loading={resettingCover}
+                onClick={async () => {
+                  setResettingCover(true);
+                  await patch({ coverBookmarkId: null }, "Cover reset");
+                  setResettingCover(false);
+                }}
+              >
                 Reset cover
               </Button>
             ) : null}
@@ -166,7 +229,7 @@ function SignedInDetail({ id, username }: { id: string; username: string | null 
       <section>
         <h2 className="mb-3 font-display text-[26px] leading-none">In this collection</h2>
         <SavesGrid
-          collections={collections ?? []}
+          collections={collections}
           collectionId={collection.id}
           version={version}
           onMutate={() => setVersion((v) => v + 1)}
@@ -256,7 +319,7 @@ function SharingCard({
         : null;
 
   async function change(v: CollectionVisibility) {
-    if (v === collection.visibility) return;
+    if (pending || v === collection.visibility) return;
     setPending(v);
     const label = v === "public" ? "Collection is now public" : v === "unlisted" ? "Collection is now unlisted" : "Collection is now private";
     await onPatch({ visibility: v }, label);
@@ -275,9 +338,9 @@ function SharingCard({
 
   async function rotate() {
     setRotating(true);
-    await onPatch({ rotateShareToken: true }, "New link created — the old one no longer works");
+    const ok = await onPatch({ rotateShareToken: true }, "New link created — the old one no longer works");
     setRotating(false);
-    setConfirmRotate(false);
+    if (ok) setConfirmRotate(false);
   }
 
   return (
@@ -288,7 +351,7 @@ function SharingCard({
           Items you mark “Hidden” never appear publicly, even here. Notes on public items are visible to viewers.
         </p>
       </div>
-      <VisibilityPicker value={pending ?? (collection.visibility as CollectionVisibility)} onChange={change} disabled={pending !== null} />
+      <VisibilityPicker value={pending ?? (collection.visibility as CollectionVisibility)} onChange={change} busy={pending !== null} immediate />
 
       {collection.visibility !== "private" ? (
         <div className="mt-4 rounded-2xl border border-line bg-canvas/60 p-3.5">
@@ -312,7 +375,7 @@ function SharingCard({
                 <button
                   type="button"
                   onClick={() => setConfirmRotate(true)}
-                  className="mt-2.5 inline-flex items-center gap-1.5 text-[12.5px] font-medium text-sage hover:underline"
+                  className="mt-1.5 inline-flex items-center gap-1.5 py-1.5 text-left text-[12.5px] font-medium text-sage hover:underline"
                 >
                   <RefreshCw className="size-3.5" /> Reset link (stops the old one working)
                 </button>
@@ -356,9 +419,16 @@ function AddReelsDialog({
 }) {
   const toast = useToast();
   const [mode, setMode] = useState<"existing" | "link">("existing");
+  const [dirty, setDirty] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // Once opened, the composer stays mounted so switching tabs doesn’t lose what was typed.
+  const [linkOpened, setLinkOpened] = useState(false);
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [items, setItems] = useState<OwnerBookmarkDTO[] | null>(null);
+  const [found, setFound] = useState<{ items: OwnerBookmarkDTO[]; total: number; q: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [adding, setAdding] = useState<string[]>([]);
   const [added, setAdded] = useState<string[]>([]);
 
   useEffect(() => {
@@ -371,26 +441,50 @@ function AddReelsDialog({
     const ctrl = new AbortController();
     const sp = new URLSearchParams({ limit: "60", sort: "newest" });
     if (debounced) sp.set("q", debounced);
-    getJson<{ items: OwnerBookmarkDTO[] }>(`/api/bookmarks?${sp}`, ctrl.signal).then((r) => {
-      if (!ctrl.signal.aborted) setItems(r.ok ? r.items : []);
+    getJson<{ items: OwnerBookmarkDTO[]; total: number }>(`/api/bookmarks?${sp}`, ctrl.signal).then((r) => {
+      if (ctrl.signal.aborted) return;
+      if (r.ok) {
+        setFound({ items: r.items, total: r.total, q: debounced });
+        setError(null);
+      } else setError(r.error.message);
     });
     return () => ctrl.abort();
-  }, [debounced, mode]);
+  }, [debounced, mode, attempt]);
 
   async function add(b: OwnerBookmarkDTO) {
+    if (adding.includes(b.bookmarkId) || added.includes(b.bookmarkId)) return;
+    setAdding((a) => [...a, b.bookmarkId]);
     const r = await requestJson<{ collection: CollectionDTO }>("POST", `/api/collections/${collection.id}/items`, { bookmarkId: b.bookmarkId });
+    setAdding((a) => a.filter((x) => x !== b.bookmarkId));
     if (!r.ok) return toast(r.error.message, "error");
     setAdded((a) => [...a, b.bookmarkId]);
     onAdded();
   }
 
-  const available = (items ?? []).filter((b) => !b.collectionIds.includes(collection.id));
+  const shown = (found?.items ?? []).filter((b) => !b.collectionIds.includes(collection.id) || added.includes(b.bookmarkId));
+  const more = found ? found.total - found.items.length : 0;
+  const nothing = !found
+    ? ""
+    : found.items.length === 0
+      ? found.q
+        ? `No saves match “${found.q}”.`
+        : "No saves yet — paste a new link instead."
+      : more > 0
+        ? "The newest matches are already in this collection. Search to find others."
+        : found.q
+          ? "Everything matching is already in this collection."
+          : "All your saves are already in this collection.";
 
   return (
-    <Dialog open onClose={onClose} size="lg" title={`Add to ${collection.name}`}>
+    <>
+    <Dialog open={!asking} onClose={() => (dirty ? setAsking(true) : onClose())} size="lg" title={`Add to ${collection.name}`}>
       <Segmented<"existing" | "link">
         value={mode}
-        onChange={setMode}
+        onChange={(m) => {
+          setMode(m);
+          if (m === "link") setLinkOpened(true);
+        }}
+        ariaLabel="Add from"
         stretch
         className="mb-5"
         options={[
@@ -398,71 +492,107 @@ function AddReelsDialog({
           { value: "link", label: "Paste a new link" },
         ]}
       />
-      {mode === "link" ? (
-        <SaveComposer
-          bare
-          autoFocus
-          collections={collections}
-          presetCollectionIds={[collection.id]}
-          onSaved={(r) => {
-            toast(r.existed ? "Added (it was already in your feed)" : "Saved and added");
-            onAdded();
-          }}
-        />
-      ) : (
+      {linkOpened ? (
+        <div hidden={mode !== "link"}>
+          <SaveComposer
+            bare
+            autoFocus
+            collections={collections.length ? collections : [collection]}
+            presetCollectionIds={[collection.id]}
+            onDirtyChange={setDirty}
+            onSaved={(r) => {
+              if (!r.bookmark.collectionIds.includes(collection.id)) toast(`Saved to My Feed, but not added to ${collection.name}`, "info");
+              else toast(r.existed ? "Added (it was already in your feed)" : "Saved and added");
+              onAdded();
+            }}
+          />
+        </div>
+      ) : null}
+      {mode === "existing" ? (
         <div>
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your saves" aria-label="Search your saves" className={cn(fieldClass, "h-10 pl-10")} />
           </div>
-          {items === null ? (
-            <div className="space-y-2">
+          {error ? (
+            <LoadError
+              title="Couldn’t load your saves"
+              message={error}
+              onRetry={() => {
+                setError(null);
+                setFound(null);
+                setAttempt((n) => n + 1);
+              }}
+            />
+          ) : !found ? (
+            <div className="space-y-2" aria-busy="true">
               <div className="skeleton h-16 rounded-xl" />
               <div className="skeleton h-16 rounded-xl" />
             </div>
-          ) : available.length === 0 && added.length === 0 ? (
-            <p className="py-8 text-center text-[13px] text-muted">
-              {items.length ? "Everything matching is already in this collection." : "No saves yet — paste a new link instead."}
+          ) : shown.length === 0 ? (
+            <p role="status" className="break-words py-8 text-center text-[13px] text-muted">
+              {nothing}
             </p>
           ) : (
             <ul className="thin-scroll max-h-[50vh] space-y-1.5 overflow-y-auto pr-1">
-              {(items ?? [])
-                .filter((b) => !b.collectionIds.includes(collection.id) || added.includes(b.bookmarkId))
-                .map((b) => {
-                  const done = added.includes(b.bookmarkId);
-                  return (
-                    <li key={b.bookmarkId} className="flex items-center gap-3 rounded-xl border border-line p-2">
-                      <div className="aspect-video w-20 shrink-0 overflow-hidden rounded-lg bg-cream">
-                        <ReelThumb reel={b} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="line-clamp-1 text-[13.5px] font-medium text-ink">{b.title ?? "Untitled save"}</p>
-                        <p className="flex items-center gap-1 text-[11.5px] text-muted">
-                          <PlatformGlyph platform={b.platform} /> {b.creatorName ?? (b.platform === "youtube" ? "YouTube" : "Instagram")}
-                        </p>
-                      </div>
-                      <Button size="sm" variant={done ? "soft" : "secondary"} disabled={done} onClick={() => add(b)}>
-                        {done ? "Added" : "Add"}
-                      </Button>
-                    </li>
-                  );
-                })}
+              {shown.map((b) => {
+                const done = added.includes(b.bookmarkId);
+                return (
+                  <li key={b.bookmarkId} className="flex items-center gap-3 rounded-xl border border-line p-2">
+                    <div className="aspect-video w-20 shrink-0 overflow-hidden rounded-lg bg-cream">
+                      <ReelThumb reel={b} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-1 text-[13.5px] font-medium text-ink">{b.title ?? "Untitled save"}</p>
+                      <p className="flex items-center gap-1 text-[11.5px] text-muted">
+                        <PlatformGlyph platform={b.platform} /> {b.creatorName ?? (b.platform === "youtube" ? "YouTube" : "Instagram")}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={done ? "soft" : "secondary"}
+                      disabled={done}
+                      loading={adding.includes(b.bookmarkId)}
+                      aria-label={`${done ? "Added" : "Add"}: ${b.title ?? "Untitled save"}`}
+                      onClick={() => add(b)}
+                    >
+                      {done ? "Added" : "Add"}
+                    </Button>
+                  </li>
+                );
+              })}
+              {more > 0 ? (
+                <li className="py-2 text-center text-[12.5px] text-muted">
+                  Showing the newest {found.items.length} of {found.total}. Search to find others.
+                </li>
+              ) : null}
             </ul>
           )}
         </div>
-      )}
+      ) : null}
       <div className="mt-5 flex justify-end">
         <Button variant="ghost" onClick={onClose}>
           Done
         </Button>
       </div>
     </Dialog>
+    <ConfirmDialog
+      open={asking}
+      title="Discard this save?"
+      description="The link hasn’t been saved and what you added will be lost."
+      confirmLabel="Discard"
+      cancelLabel="Keep editing"
+      onConfirm={onClose}
+      onClose={() => setAsking(false)}
+    />
+    </>
   );
 }
 
-function DetailSkeleton() {
+export function DetailSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true">
+      <h1 className="sr-only">Loading collection…</h1>
       <div className="skeleton h-5 w-28 rounded" />
       <div className="grid gap-5 md:grid-cols-[260px_1fr]">
         <div className="skeleton aspect-[4/3] rounded-3xl" />
