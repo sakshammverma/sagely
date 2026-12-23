@@ -1,25 +1,37 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { BarChart2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge, Card, Input } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Segmented } from "@/components/ui/interactive";
 import { TargetIcon } from "@/components/ui/platform-icons";
 import { useToast } from "@/components/ui/toast";
 import { engagementRate, formatCount, formatER, formatLabel, hookLabel } from "@/lib/intelligence";
 import { workspace } from "@/lib/store";
-import type { PostMetrics, PublishedPost } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type { PublishedPost } from "@/lib/types";
+import { metricDraft, parseMetrics, type MetricDraft, type MetricKey } from "./metric-input";
 import { SectionTitle } from "./sections";
 
-const FIELDS: { key: keyof PostMetrics; label: string }[] = [
+const FIELDS: { key: MetricKey; label: string }[] = [
   { key: "impressions", label: "Impressions" },
   { key: "likes", label: "Likes" },
   { key: "comments", label: "Comments" },
   { key: "shares", label: "Shares" },
   { key: "clicks", label: "Clicks" },
 ];
+
+const postName = (p: PublishedPost) => p.hook || p.content.slice(0, 120);
+
+function postDate(iso: string, withYear?: boolean) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "No date";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: withYear ? "numeric" : undefined });
+}
+
+const isDirty = (p: PublishedPost, draft: MetricDraft) => JSON.stringify(draft) !== JSON.stringify(metricDraft(p.metrics));
 
 export function PostsTable({
   posts,
@@ -33,7 +45,13 @@ export function PostsTable({
   onEdit: (id: string) => void;
 }) {
   const [filter, setFilter] = useState<"all" | "linkedin" | "x">("all");
-  const [editing, setEditing] = useState<string | null>(null);
+  // Open metric editors by post id. Kept here so filtering, or switching between the
+  // table and the card list, doesn’t lose what was typed.
+  const [drafts, setDrafts] = useState<Record<string, MetricDraft>>({});
+  const [discard, setDiscard] = useState<{ post: PublishedPost; then?: () => void } | null>(null);
+  const [removing, setRemoving] = useState<PublishedPost | null>(null);
+  const section = useRef<HTMLElement>(null);
+  const toast = useToast();
   const rows = useMemo(
     () =>
       [...posts]
@@ -41,10 +59,42 @@ export function PostsTable({
         .sort((a, b) => +new Date(b.publishedAt) - +new Date(a.publishedAt)),
     [posts, filter],
   );
+
+  function closeEditor(id: string) {
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== id)));
+    // Both layouts are in the page; only the visible one can take focus.
+    section.current?.querySelectorAll<HTMLElement>(`[data-metrics-toggle="${id}"]`).forEach((el) => el.focus());
+  }
+
+  /** Close a post’s metric editor, asking first if something was typed. */
+  function leaveEditor(p: PublishedPost, then?: () => void) {
+    if (drafts[p.id] && isDirty(p, drafts[p.id])) return setDiscard({ post: p, then });
+    if (drafts[p.id]) closeEditor(p.id);
+    then?.();
+  }
+
+  const actionsFor = (p: PublishedPost) => (
+    <RowActions
+      post={p}
+      open={Boolean(drafts[p.id])}
+      onEdit={() => leaveEditor(p, () => onEdit(p.id))}
+      onMetrics={() => (drafts[p.id] ? leaveEditor(p) : setDrafts((d) => ({ ...d, [p.id]: metricDraft(p.metrics) })))}
+      onRemove={() => setRemoving(p)}
+    />
+  );
+  const editorFor = (p: PublishedPost) => (
+    <MetricsEditor
+      post={p}
+      draft={drafts[p.id]}
+      onChange={(key, value) => setDrafts((d) => ({ ...d, [p.id]: { ...d[p.id], [key]: value } }))}
+      onDone={() => closeEditor(p.id)}
+    />
+  );
+
   const missing = posts.filter((p) => engagementRate(p.metrics) === null).length;
 
   return (
-    <section aria-labelledby="posts-h" className="space-y-4">
+    <section ref={section} aria-labelledby="posts-h" className="space-y-4">
       <SectionTitle
         id="posts-h"
         title="Published posts"
@@ -54,7 +104,7 @@ export function PostsTable({
             : "Everything you’ve logged, newest first."
         }
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Segmented
               size="sm"
               value={filter}
@@ -77,19 +127,33 @@ export function PostsTable({
 
       <Card className="overflow-hidden">
         {rows.length === 0 ? (
-          <p className="p-6 text-[13px] text-muted">No posts for this filter.</p>
+          <p className="p-6 text-[13px] text-muted">
+            {filter === "all" ? "No posts yet." : `No ${filter === "x" ? "X" : "LinkedIn"} posts logged yet.`}
+          </p>
         ) : (
           <>
             {/* Desktop / tablet table */}
             <table className="hidden w-full text-left text-[13px] md:table">
               <thead className="border-b border-line bg-canvas/60 text-[11.5px] uppercase tracking-[0.08em] text-muted">
                 <tr>
-                  <th className="px-5 py-3 font-medium">Post</th>
-                  <th className="px-3 py-3 font-medium">Hook · Format</th>
-                  <th className="px-3 py-3 text-right font-medium">Impr.</th>
-                  <th className="px-3 py-3 text-right font-medium">Comments</th>
-                  <th className="px-3 py-3 text-right font-medium">ER</th>
-                  <th className="px-5 py-3" aria-label="Actions" />
+                  <th scope="col" className="w-[42%] px-5 py-3 font-medium">Post</th>
+                  <th scope="col" className="px-3 py-3 font-medium">Hook · Format</th>
+                  <th scope="col" className="px-3 py-3 text-right font-medium">
+                    <abbr title="Impressions" className="no-underline">
+                      Impr.
+                    </abbr>
+                  </th>
+                  <th scope="col" className="px-3 py-3 text-right font-medium">Comments</th>
+                  <th scope="col" className="px-3 py-3 text-right font-medium">
+                    <abbr title="Engagement rate" className="no-underline">
+                      ER
+                    </abbr>
+                  </th>
+                  {readOnly ? null : (
+                    <th scope="col" className="px-5 py-3">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -98,13 +162,13 @@ export function PostsTable({
                   return (
                     <Fragment key={p.id}>
                       <tr className="border-b border-line/70 align-top transition-colors last:border-0 hover:bg-canvas/40">
-                        <td className="max-w-[340px] px-5 py-3.5">
+                        <td className="px-5 py-3.5">
                           <div className="flex items-start gap-2.5">
                             <TargetIcon platform={p.platform} className="mt-0.5 size-3.5 shrink-0" />
                             <div className="min-w-0">
-                              <p className="line-clamp-2 font-medium leading-snug text-ink">{p.hook || p.content.slice(0, 120)}</p>
-                              <p className="mt-1 text-[12px] text-muted">
-                                {new Date(p.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                              <p className="line-clamp-3 font-medium xl:line-clamp-2 leading-snug text-ink [overflow-wrap:anywhere]">{postName(p)}</p>
+                              <p className="mt-1 text-[12px] text-muted [overflow-wrap:anywhere]">
+                                {postDate(p.publishedAt, true)}
                                 {p.topic ? ` · ${p.topic}` : ""}
                               </p>
                             </div>
@@ -123,14 +187,12 @@ export function PostsTable({
                         <td className="px-3 py-3.5 text-right font-semibold tabular-nums text-ink">
                           {er !== null ? formatER(er) : <span className="font-normal text-faint">—</span>}
                         </td>
-                        <td className="px-5 py-3.5">
-                          {!readOnly ? <RowActions post={p} onEdit={onEdit} onMetrics={() => setEditing(editing === p.id ? null : p.id)} /> : null}
-                        </td>
+                        {readOnly ? null : <td className="py-3.5 pl-1 pr-4">{actionsFor(p)}</td>}
                       </tr>
-                      {editing === p.id ? (
+                      {drafts[p.id] ? (
                         <tr className="border-b border-line/70 bg-canvas/50">
                           <td colSpan={6} className="px-5 py-4">
-                            <MetricsEditor post={p} onDone={() => setEditing(null)} />
+                            {editorFor(p)}
                           </td>
                         </tr>
                       ) : null}
@@ -149,9 +211,9 @@ export function PostsTable({
                     <div className="flex items-start gap-2.5">
                       <TargetIcon platform={p.platform} className="mt-0.5 size-3.5 shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-[13.5px] font-medium leading-snug text-ink">{p.hook || p.content.slice(0, 120)}</p>
-                        <p className="mt-1 text-[12px] text-muted">
-                          {new Date(p.publishedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                        <p className="line-clamp-2 text-[13.5px] font-medium leading-snug text-ink [overflow-wrap:anywhere]">{postName(p)}</p>
+                        <p className="mt-1 text-[12px] text-muted [overflow-wrap:anywhere]">
+                          {postDate(p.publishedAt)}
                           {p.topic ? ` · ${p.topic}` : ""} · {hookLabel(p.hookCategory)}
                         </p>
                         <div className="mt-2 flex gap-4 text-[12.5px] tabular-nums text-ink-soft">
@@ -159,11 +221,11 @@ export function PostsTable({
                           <span className="font-semibold text-ink">{er !== null ? formatER(er) : "—"} ER</span>
                         </div>
                       </div>
-                      {!readOnly ? <RowActions post={p} onEdit={onEdit} onMetrics={() => setEditing(editing === p.id ? null : p.id)} /> : null}
+                      {readOnly ? null : actionsFor(p)}
                     </div>
-                    {editing === p.id ? (
+                    {drafts[p.id] ? (
                       <div className="mt-3">
-                        <MetricsEditor post={p} onDone={() => setEditing(null)} />
+                        {editorFor(p)}
                       </div>
                     ) : null}
                   </li>
@@ -173,81 +235,148 @@ export function PostsTable({
           </>
         )}
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(discard)}
+        title="Discard these metrics?"
+        description="What you’ve typed hasn’t been saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          if (!discard) return;
+          setDiscard(null);
+          closeEditor(discard.post.id);
+          discard.then?.();
+        }}
+        onClose={() => setDiscard(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(removing)}
+        title="Remove this post?"
+        description={
+          removing ? (
+            <span className="[overflow-wrap:anywhere]">
+              “{postName(removing).slice(0, 120)}” and its metrics will be deleted from your history. This can’t be undone.
+            </span>
+          ) : null
+        }
+        confirmLabel="Remove post"
+        onConfirm={() => {
+          if (!removing) return;
+          flushSync(() => setRemoving(null));
+          flushSync(() => workspace.removePublished(removing.id));
+          toast("Post removed", "info");
+          // The row (or, after the last post, this whole section) is gone.
+          document.getElementById(section.current ? "posts-h" : "loop-h")?.focus();
+        }}
+        onClose={() => setRemoving(null)}
+      />
     </section>
   );
 }
 
-function RowActions({ post, onEdit, onMetrics }: { post: PublishedPost; onEdit: (id: string) => void; onMetrics: () => void }) {
-  const toast = useToast();
+function RowActions({
+  post,
+  open,
+  onEdit,
+  onMetrics,
+  onRemove,
+}: {
+  post: PublishedPost;
+  open: boolean;
+  onEdit: () => void;
+  onMetrics: () => void;
+  onRemove: () => void;
+}) {
+  const name = postName(post).slice(0, 60);
   return (
-    <div className="flex justify-end gap-0.5">
-      <Button size="icon-sm" variant="ghost" aria-label="Update metrics" title="Update metrics" onClick={onMetrics}>
-        <BarChart2 className="size-4" />
-      </Button>
-      <Button size="icon-sm" variant="ghost" aria-label="Edit post" title="Edit post" onClick={() => onEdit(post.id)}>
-        <Pencil className="size-3.5" />
-      </Button>
+    <div className="flex shrink-0 justify-end gap-0.5">
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label="Delete post"
-        title="Delete"
-        onClick={() => {
-          if (window.confirm("Remove this post and its metrics?")) {
-            workspace.removePublished(post.id);
-            toast("Post removed", "info");
-          }
-        }}
+        aria-label={`Update metrics: ${name}`}
+        title="Update metrics"
+        aria-expanded={open}
+        data-metrics-toggle={post.id}
+        onClick={onMetrics}
       >
+        <BarChart2 className="size-4" />
+      </Button>
+      <Button size="icon-sm" variant="ghost" aria-label={`Edit post: ${name}`} title="Edit post" onClick={onEdit}>
+        <Pencil className="size-3.5" />
+      </Button>
+      <Button size="icon-sm" variant="ghost" aria-label={`Remove post: ${name}`} title="Remove post" onClick={onRemove}>
         <Trash2 className="size-3.5" />
       </Button>
     </div>
   );
 }
 
-function MetricsEditor({ post, onDone }: { post: PublishedPost; onDone: () => void }) {
+function MetricsEditor({
+  post,
+  draft,
+  onChange,
+  onDone,
+}: {
+  post: PublishedPost;
+  draft: MetricDraft;
+  onChange: (key: MetricKey, value: string) => void;
+  onDone: () => void;
+}) {
   const toast = useToast();
-  const [vals, setVals] = useState<Record<keyof PostMetrics, string>>(() => ({
-    impressions: post.metrics.impressions?.toString() ?? "",
-    likes: post.metrics.likes?.toString() ?? "",
-    comments: post.metrics.comments?.toString() ?? "",
-    shares: post.metrics.shares?.toString() ?? "",
-    clicks: post.metrics.clicks?.toString() ?? "",
-  }));
-  const parse = (v: string) => (v.trim() ? Math.max(0, parseInt(v, 10)) : null);
+  const uid = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const { metrics, errors, firstError } = parseMetrics(draft);
 
   return (
     <form
-      className="flex flex-col gap-3 lg:flex-row lg:items-end"
+      ref={form}
+      aria-label={`Metrics for ${postName(post).slice(0, 60)}`}
+      className="flex flex-col gap-3 lg:flex-row lg:items-start"
       onSubmit={(e) => {
         e.preventDefault();
-        const metrics: PostMetrics = {
-          impressions: parse(vals.impressions),
-          likes: parse(vals.likes),
-          comments: parse(vals.comments),
-          shares: parse(vals.shares),
-          clicks: parse(vals.clicks),
-        };
-        workspace.updatePublished(post.id, { metrics, metricsSource: "manual", metricsUpdatedAt: new Date().toISOString() });
+        if (firstError) {
+          form.current?.querySelector<HTMLElement>(`[id="${uid}-${firstError}"]`)?.focus();
+          return;
+        }
+        const any = Object.values(metrics).some((v) => v !== null);
+        workspace.updatePublished(post.id, {
+          metrics,
+          metricsSource: "manual",
+          metricsUpdatedAt: any ? new Date().toISOString() : null,
+        });
         toast("Metrics updated");
         onDone();
       }}
     >
-      <div className="grid flex-1 grid-cols-3 gap-2 sm:grid-cols-5">
-        {FIELDS.map((f) => (
-          <label key={f.key} className="text-[11.5px] text-muted">
-            {f.label}
+      <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-5">
+        {FIELDS.map((f, i) => (
+          <div key={f.key}>
+            <label htmlFor={`${uid}-${f.key}`} className="text-[11.5px] text-muted">
+              {f.label}
+            </label>
             <Input
+              id={`${uid}-${f.key}`}
               inputMode="numeric"
-              value={vals[f.key]}
+              autoFocus={i === 0}
+              value={draft[f.key]}
               placeholder="—"
-              onChange={(e) => setVals((s) => ({ ...s, [f.key]: e.target.value.replace(/[^\d]/g, "") }))}
-              className={cn("mt-1 h-9 tabular-nums")}
+              onChange={(e) => onChange(f.key, e.target.value)}
+              aria-invalid={errors[f.key] ? true : undefined}
+              aria-describedby={errors[f.key] ? `${uid}-${f.key}-error` : undefined}
+              className="mt-1 tabular-nums"
             />
-          </label>
+            <div role="alert">
+              {errors[f.key] ? (
+                <p id={`${uid}-${f.key}-error`} className="mt-1 text-[12px] leading-snug text-danger">
+                  {errors[f.key]}
+                </p>
+              ) : null}
+            </div>
+          </div>
         ))}
       </div>
-      <div className="flex gap-2">
+      <div className="flex gap-2 lg:mt-7">
         <Button size="sm" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
