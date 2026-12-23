@@ -252,8 +252,11 @@ export function weeklyTrend(posts: PublishedPost[]): TrendPoint[] {
   const keys = Array.from(map.keys()).sort((a, b) => a - b);
   const last = keys[keys.length - 1];
   const out: TrendPoint[] = [];
+  // Two years at most, counted back from the latest week.
+  const start = new Date(last);
+  start.setDate(start.getDate() - 103 * 7);
   // Step with setDate so DST transitions don't drift off Monday midnight.
-  for (const d = new Date(keys[0]); d.getTime() <= last && out.length < 104; d.setDate(d.getDate() + 7)) {
+  for (const d = new Date(Math.max(keys[0], start.getTime())); d.getTime() <= last; d.setDate(d.getDate() + 7)) {
     const items = map.get(d.getTime()) ?? [];
     out.push({
       weekStart: d.toISOString(),
@@ -295,7 +298,7 @@ const TEMPLATES: Record<Dimension, (label: string) => string> = {
   hook: (l) => `${l} hooks tend to outperform your other openings in your data so far.`,
   topic: (l) => `Posts about “${l}” have drawn more engagement than your other topics so far.`,
   format: (l) => `${l} posts have tended to earn higher engagement than your other formats.`,
-  style: (l) => `Your ${l} posts have tended to engage your audience more than your other styles.`,
+  style: (l) => `Posts written in ${l} have tended to engage your audience more than your other styles.`,
   platform: (l) => `Your posts on ${l} have engaged better than on your other platform so far.`,
   weekday: (l) => `Posts published on ${l}s have performed better in your available history.`,
   length: (l) => `Your audience appears more responsive to posts ${l.toLowerCase()}.`,
@@ -304,7 +307,7 @@ const TEMPLATES: Record<Dimension, (label: string) => string> = {
 const UNDER: Partial<Record<Dimension, (label: string) => string>> = {
   hook: (l) => `${l} hooks have underperformed your other openings so far.`,
   format: (l) => `${l} posts have trailed your other formats so far.`,
-  style: (l) => `Your ${l} posts have trailed your other styles so far.`,
+  style: (l) => `Posts written in ${l} have trailed your other styles so far.`,
 };
 
 /** Deterministic, evidence-backed insights. Empty until there is enough data. */
@@ -379,7 +382,10 @@ export function generateInsights(posts: PublishedPost[]): Insight[] {
       out.push({
         id: `comments-${dim}-${top.key}`,
         kind: "comments",
-        text: `Your ${top.label.toLowerCase()} posts tend to receive more comments than your ${low.label.toLowerCase()} posts.`,
+        text:
+          dim === "style"
+            ? `Posts written in ${top.label} tend to receive more comments than posts written in ${low.label}.`
+            : `Your ${top.label.toLowerCase()} posts tend to receive more comments than your ${low.label.toLowerCase()} posts.`,
         evidence: `${top.avgComments.toFixed(1)} comments per post (n=${top.n}) vs ${low.avgComments.toFixed(1)} (n=${low.n})`,
         sampleSize: top.n + low.n,
         confidence: confidenceFor(Math.min(top.n, low.n), lift),
@@ -392,7 +398,7 @@ export function generateInsights(posts: PublishedPost[]): Insight[] {
   return out
     .sort((a, b) => rank[b.confidence] - rank[a.confidence] || b.score - a.score)
     .slice(0, 6)
-    .map(({ score: _score, ...i }) => i);
+    .map(({ score, ...i }) => (void score, i));
 }
 
 /** How close the user is to unlocking insights / personalised generation. */

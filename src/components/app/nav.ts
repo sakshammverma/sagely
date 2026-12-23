@@ -16,6 +16,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { ROOM_ENABLED } from "@/lib/flags";
 
 export type NavItem = {
   href: string;
@@ -47,8 +48,13 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "social",
     label: "Social",
     items: [
-      { href: "/app/room", label: "The Room", icon: Users, tag: "18+" },
-      { href: "/app/messages", label: "Messages", icon: MessageCircle, badge: "messages" },
+      // Messages are only between Room matches, so the two go together.
+      ...(ROOM_ENABLED
+        ? ([
+            { href: "/app/room", label: "The Room", icon: Users, tag: "18+" },
+            { href: "/app/messages", label: "Messages", icon: MessageCircle, badge: "messages" },
+          ] satisfies NavItem[])
+        : []),
       { href: "/app/notifications", label: "Notifications", icon: Bell, badge: "notifications" },
     ],
   },
@@ -69,7 +75,7 @@ export const ALL_NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 const by = (href: string) => ALL_NAV.find((i) => i.href === href)!;
 
 /** Mobile bottom bar: four tabs around a central Create button. */
-export const MOBILE_TABS: NavItem[] = [by("/app"), by("/app/feed"), by("/app/explore"), by("/app/room")];
+export const MOBILE_TABS: NavItem[] = [by("/app"), by("/app/feed"), by("/app/explore"), by(ROOM_ENABLED ? "/app/room" : "/app/library")];
 
 export function isActive(pathname: string, href: string) {
   if (href === "/app") return pathname === "/app";

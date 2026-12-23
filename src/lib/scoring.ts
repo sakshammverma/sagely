@@ -186,7 +186,7 @@ export function scoreLinkedIn(hook: string, body: string, hashtags: string[], ct
     { key: "readability", label: "Readability", score: read.score, note: read.note },
     { key: "structure", label: "Clarity & structure", score: struct.score, note: struct.note },
     { key: "engagement", label: "Engagement potential", score: eng.score, note: eng.note },
-    { key: "fit", label: "LinkedIn fit", score: clamp(fit), note: `${len.toLocaleString()} chars · ${hashtags.length} hashtags` },
+    { key: "fit", label: "LinkedIn fit", score: clamp(fit), note: `${len.toLocaleString()} chars · ${hashtags.length} hashtag${hashtags.length === 1 ? "" : "s"}` },
   ];
   return finalize(dimensions, tips);
 }

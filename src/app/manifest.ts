@@ -22,7 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "New repurpose", url: "/app/create", description: "Turn a video into posts" },
-      { name: "Content library", url: "/app/library" },
+      { name: "Post library", url: "/app/library" },
       { name: "Brand DNA", url: "/app/brand-dna" },
     ],
   };

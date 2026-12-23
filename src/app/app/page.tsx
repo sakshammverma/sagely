@@ -21,10 +21,12 @@ import { SourceIcon, TargetIcon, sourceLabel } from "@/components/ui/platform-ic
 import { SourceThumb } from "@/components/dashboard/source-thumb";
 import { FeedSnapshot } from "@/components/dashboard/feed-snapshot";
 import { compactNumber } from "@/components/dashboard/helpers";
+import { useWorkspacePending } from "@/components/dashboard/use-workspace-pending";
 import { engagementRate } from "@/lib/intelligence";
 import { describeSource, detectSource } from "@/lib/platforms";
 import { getPlan } from "@/lib/plans";
 import { useActiveProfile, useHydrated, useWorkspace } from "@/lib/store";
+import type { SourcePlatform } from "@/lib/types";
 import { cn, formatRelative } from "@/lib/utils";
 
 /** Current time rounded to the minute — stable across renders within a minute. */
@@ -82,8 +84,8 @@ export default function HomePage() {
 
       <FeedSnapshot />
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
           <RecentCreations />
         </div>
         <div className="space-y-6">
@@ -92,7 +94,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      <div className="mt-6 grid gap-6 pb-10 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 pb-10 lg:grid-cols-2">
         <UpcomingCard />
         <PerformanceCard />
       </div>
@@ -131,7 +133,7 @@ function QuickRepurpose() {
           </p>
         </div>
         <form onSubmit={submit} className="w-full">
-          <div className="flex flex-col gap-2 rounded-2xl bg-surface p-2 shadow-float sm:flex-row">
+          <div className="flex flex-col gap-2 rounded-2xl bg-surface p-2 shadow-float focus-within:ring-4 focus-within:ring-sage-soft/60 sm:flex-row">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5">
               {detected ? (
                 <SourceIcon platform={detected.platform} className="size-[18px] shrink-0" />
@@ -146,21 +148,21 @@ function QuickRepurpose() {
                 className="h-11 min-w-0 flex-1 bg-transparent text-[14.5px] text-ink placeholder:text-faint focus:outline-none"
               />
             </div>
-            <Button type="submit" size="lg" className="h-11 rounded-xl" disabled={!url.trim()} trailing={<ArrowRight className="size-4" />}>
+            <Button type="submit" size="lg" className="rounded-xl" disabled={!url.trim()} trailing={<ArrowRight className="size-4" />}>
               Repurpose
             </Button>
           </div>
           <div className="mt-3 flex min-h-5 flex-wrap items-center justify-between gap-2 px-1 text-[12.5px]">
-            <span className="text-[#dce6d8]/80">
+            <span role="status" className="text-[#dce6d8]/80">
               {detected
                 ? detected.supported
                   ? `Detected: ${describeSource(detected)}`
-                  : `${sourceLabel(detected.platform)} links aren’t supported yet`
+                  : unsupportedHint(detected.platform)
                 : "Works with YouTube videos, Shorts and Instagram Reels"}
             </span>
             <Link
               href="/app/create?sample=founder"
-              className="inline-flex items-center gap-1 font-medium text-surface underline-offset-4 hover:underline"
+              className="-my-1.5 inline-flex items-center gap-1 py-1.5 font-medium text-surface underline-offset-4 hover:underline"
             >
               No link handy? Try a sample <ArrowUpRight className="size-3.5" />
             </Link>
@@ -171,28 +173,36 @@ function QuickRepurpose() {
   );
 }
 
+function unsupportedHint(platform: SourcePlatform) {
+  if (platform === "youtube") return "That isn’t a link to a YouTube video or Short";
+  if (platform === "instagram") return "That isn’t a link to an Instagram Reel or post";
+  if (platform === "unknown") return "Only YouTube and Instagram links work here";
+  return `${sourceLabel(platform)} links aren’t supported yet`;
+}
+
 /* ── Recent creations ─────────────────────────────────────── */
 
 function RecentCreations() {
   const ws = useWorkspace();
-  const hydrated = useHydrated();
+  const pending = useWorkspacePending();
   const recent = ws.creations.slice(0, 5);
 
   return (
     <Card className="h-full">
       <CardHeader
+        as="h2"
         title="Recent creations"
         description="Your latest repurposed videos"
         action={
           recent.length ? (
             <LinkButton href="/app/library" variant="ghost" size="sm" trailing={<ArrowRight className="size-3.5" />}>
-              Library
+              Post Library
             </LinkButton>
           ) : null
         }
       />
       <div className="px-3 pb-3 pt-3 sm:px-4 sm:pb-4">
-        {!hydrated ? (
+        {pending && recent.length === 0 ? (
           <div className="space-y-2 p-2">
             {[0, 1, 2].map((i) => (
               <div key={i} className="flex items-center gap-3">
@@ -206,6 +216,7 @@ function RecentCreations() {
           </div>
         ) : recent.length === 0 ? (
           <EmptyState
+            as="h3"
             icon={<Sparkles className="size-5" />}
             title="Nothing here yet"
             description="Your first repurposed video will show up here, with every post variation saved automatically."
@@ -264,6 +275,7 @@ function UsageCard() {
   return (
     <Card>
       <CardHeader
+        as="h2"
         title="Monthly usage"
         description={hydrated ? `Resets ${resetDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : " "}
         action={<Badge tone={plan.id === "free" ? "neutral" : "green"}>{plan.name}</Badge>}
@@ -273,12 +285,12 @@ function UsageCard() {
           <span className="font-display text-[40px] leading-none tabular-nums">{used}</span>
           <span className="text-[13px] text-muted">/ {plan.generationsPerMonth} repurposes</span>
         </div>
-        <Progress value={pct} tone={pct > 80 ? "warn" : "primary"} className="mt-3" />
+        <Progress label="Repurposes used this month" value={pct} tone={pct > 80 ? "warn" : "primary"} className="mt-3" />
         {plan.id === "free" ? (
           <button
             type="button"
             onClick={() => open("Pro gives you 150 repurposes a month, Brand DNA in every post and performance insights.")}
-            className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-primary underline-offset-4 hover:underline"
+            className="-mb-1.5 mt-2.5 inline-flex items-center gap-1 py-1.5 text-[13px] font-medium text-primary underline-offset-4 hover:underline"
           >
             Need more? See Pro <ArrowRight className="size-3.5" />
           </button>
@@ -313,7 +325,7 @@ function BrandDnaCard() {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h3 className="text-[15px] font-semibold">Brand DNA</h3>
+            <h2 className="text-[15px] font-semibold">Brand DNA</h2>
             {hydrated ? (
               ready ? (
                 <Badge tone="green" dot>
@@ -338,15 +350,15 @@ function BrandDnaCard() {
           ) : (
             <p className="mt-1 text-[13px] leading-relaxed text-muted">
               Add a few of your past posts so every draft sounds like you, not like generic AI.
-              {profile && profile.samples.length > 0 ? ` ${profile.samples.length} sample(s) added so far.` : ""}
+              {profile && profile.samples.length > 0 ? ` ${profile.samples.length} sample${profile.samples.length === 1 ? "" : "s"} added so far.` : ""}
             </p>
           )}
         </div>
       </div>
-      <div className="border-t border-line bg-canvas/60 px-5 py-3 sm:px-6">
+      <div className="border-t border-line bg-canvas/60 px-5 py-1.5 sm:px-6">
         <Link
           href="/app/brand-dna"
-          className="inline-flex items-center gap-1 text-[13px] font-medium text-primary underline-offset-4 hover:underline"
+          className="inline-flex items-center gap-1 py-1.5 text-[13px] font-medium text-primary underline-offset-4 hover:underline"
         >
           {ready ? "Open Brand DNA" : "Build my Brand DNA"} <ArrowRight className="size-3.5" />
         </Link>
@@ -359,7 +371,7 @@ function BrandDnaCard() {
 
 function UpcomingCard() {
   const ws = useWorkspace();
-  const hydrated = useHydrated();
+  const pending = useWorkspacePending();
   const now = useNowMinute();
   const upcoming = useMemo(() => {
     return [...ws.planned]
@@ -371,6 +383,7 @@ function UpcomingCard() {
   return (
     <Card>
       <CardHeader
+        as="h2"
         title="Coming up"
         description="Posts you’ve planned"
         action={
@@ -380,11 +393,11 @@ function UpcomingCard() {
         }
       />
       <div className="px-3 pb-3 pt-3 sm:px-4 sm:pb-4">
-        {!hydrated ? (
+        {pending && upcoming.length === 0 ? (
           <Skeleton className="m-2 h-16" />
         ) : upcoming.length === 0 ? (
           <EmptyState
-            className="py-10"
+            as="h3"
             icon={<CalendarClock className="size-5" />}
             title="No posts planned"
             description="Plan when each draft goes out. You’ll publish manually until direct publishing launches."
@@ -406,7 +419,7 @@ function UpcomingCard() {
                       <TargetIcon platform={p.platform} className="size-3" />
                       {d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[13.5px] leading-snug text-ink">{p.text}</p>
+                    <p className="mt-0.5 line-clamp-2 break-words text-[13.5px] leading-snug text-ink">{p.text}</p>
                   </div>
                 </li>
               );
@@ -422,7 +435,7 @@ function UpcomingCard() {
 
 function PerformanceCard() {
   const ws = useWorkspace();
-  const hydrated = useHydrated();
+  const pending = useWorkspacePending();
 
   const stats = useMemo(() => {
     const posts = ws.published;
@@ -439,6 +452,7 @@ function PerformanceCard() {
   return (
     <Card>
       <CardHeader
+        as="h2"
         title="Performance"
         description="From posts you’ve logged as published"
         action={
@@ -448,7 +462,7 @@ function PerformanceCard() {
         }
       />
       <div className="px-5 pb-5 pt-4 sm:px-6 sm:pb-6">
-        {!hydrated ? (
+        {pending && stats.count === 0 ? (
           <Skeleton className="h-20" />
         ) : stats.count === 0 ? (
           <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/60 p-5">
@@ -478,7 +492,7 @@ function PerformanceCard() {
                 <div className="flex items-center gap-2 text-[11.5px] font-medium uppercase tracking-[0.1em] text-muted">
                   <TargetIcon platform={stats.best.p.platform} className="size-3" /> Best post so far
                 </div>
-                <p className="mt-1.5 line-clamp-2 text-[13.5px] leading-snug">{stats.best.p.hook || stats.best.p.content}</p>
+                <p className="mt-1.5 line-clamp-2 break-words text-[13.5px] leading-snug">{stats.best.p.hook || stats.best.p.content}</p>
                 <p className="mt-1 text-[12px] text-primary">
                   {((stats.best.r ?? 0) * 100).toFixed(1)}% engagement
                 </p>

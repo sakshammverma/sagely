@@ -3,12 +3,33 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+/* ── Radio-group keyboard support ────────────────────────── */
+
+/**
+ * Arrow/Home/End navigation for a role="radiogroup" of buttons. Put it on the group and give
+ * the checked radio tabIndex 0 (the rest -1). Radios marked data-locked get focus but aren't chosen.
+ */
+export function onRadioKeyDown(e: KeyboardEvent<HTMLElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step && e.key !== "Home" && e.key !== "End") return;
+  const radios = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'));
+  const from = radios.indexOf(document.activeElement as HTMLButtonElement);
+  if (from < 0) return;
+  e.preventDefault();
+  const to = e.key === "Home" ? 0 : e.key === "End" ? radios.length - 1 : (from + (step ?? 0) + radios.length) % radios.length;
+  const next = radios[to];
+  next.focus();
+  if (!next.dataset.locked && next.getAttribute("aria-checked") !== "true") next.click();
+}
 
 /* ── Segmented control ───────────────────────────────────── */
 
@@ -18,6 +39,8 @@ export type SegmentOption<T extends string> = {
   icon?: ReactNode;
   disabled?: boolean;
   hint?: string;
+  /** Needs an upgrade: arrow keys focus it without choosing it. */
+  locked?: boolean;
 };
 
 export function Segmented<T extends string>({
@@ -37,17 +60,19 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
   stretch?: boolean;
 }) {
+  const hasActive = options.some((o) => o.value === value);
   return (
     <div
       role="radiogroup"
       aria-label={ariaLabel}
+      onKeyDown={onRadioKeyDown}
       className={cn(
         "inline-flex items-center gap-0.5 rounded-xl border border-line bg-cream/70 p-0.5",
         stretch && "flex w-full",
         className,
       )}
     >
-      {options.map((o) => {
+      {options.map((o, i) => {
         const active = o.value === value;
         return (
           <button
@@ -55,11 +80,13 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={active || (!hasActive && i === 0) ? 0 : -1}
+            data-locked={o.locked || undefined}
             disabled={o.disabled}
             title={o.hint}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex items-center justify-center gap-1.5 rounded-[10px] font-medium transition-all duration-200",
+              "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] font-medium transition-all duration-200",
               size === "sm" ? "h-7 px-2.5 text-[12.5px]" : "h-8 px-3 text-[13px]",
               stretch && "flex-1",
               active
@@ -84,15 +111,18 @@ export function ChipGroup<T extends string>({
   onChange,
   options,
   className,
+  ariaLabel,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string; locked?: boolean }[];
   className?: string;
+  ariaLabel?: string;
 }) {
+  const hasActive = options.some((o) => o.value === value);
   return (
-    <div className={cn("flex flex-wrap gap-1.5", className)} role="radiogroup">
-      {options.map((o) => {
+    <div className={cn("flex flex-wrap gap-1.5", className)} role="radiogroup" aria-label={ariaLabel} onKeyDown={onRadioKeyDown}>
+      {options.map((o, i) => {
         const active = o.value === value;
         return (
           <button
@@ -100,6 +130,8 @@ export function ChipGroup<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            tabIndex={active || (!hasActive && i === 0) ? 0 : -1}
+            data-locked={o.locked || undefined}
             onClick={() => onChange(o.value)}
             className={cn(
               "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-[12.5px] font-medium transition-all duration-200",
@@ -129,12 +161,15 @@ export function Switch({
   label,
   description,
   disabled,
+  ariaLabel,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label?: ReactNode;
   description?: ReactNode;
   disabled?: boolean;
+  /** Required when there is no visible label. */
+  ariaLabel?: string;
 }) {
   const id = useId();
   return (
@@ -150,10 +185,11 @@ export function Switch({
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          "relative mt-0.5 inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-50",
+          "relative mt-0.5 inline-flex h-[22px] w-[38px] before:absolute before:-inset-x-1 before:-inset-y-2 shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-50",
           checked ? "bg-primary" : "bg-cream-deep",
         )}
       >
@@ -210,7 +246,7 @@ export function Disclosure({
           open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
         )}
       >
-        <div className="overflow-hidden">
+        <div className="overflow-hidden" inert={!open}>
           <div className="border-t border-line px-4 pb-4 pt-4">{children}</div>
         </div>
       </div>
@@ -227,6 +263,7 @@ export function Dialog({
   description,
   children,
   size = "md",
+  ariaLabel,
 }: {
   open: boolean;
   onClose: () => void;
@@ -234,25 +271,44 @@ export function Dialog({
   description?: ReactNode;
   children: ReactNode;
   size?: "md" | "lg";
+  /** Accessible name when there is no title. */
+  ariaLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  // Only a press that starts on the backdrop closes: dragging a text selection out must not.
+  const pressedBackdrop = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     if (open && !el.open) el.showModal();
     if (!open && el.open) el.close();
+    // Next keeps the previous page mounted but hidden; a modal left open there would keep the new page inert.
+    return () => {
+      if (el.open) el.close();
+    };
   }, [open]);
 
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      aria-label={title ? undefined : ariaLabel}
+      aria-labelledby={title ? `${id}-title` : undefined}
+      aria-describedby={description ? `${id}-desc` : undefined}
+      onClose={() => {
+        // Closing because the parent said so needs no second onClose, nor does a close that was reopened at once.
+        if (open && !ref.current?.open) onClose();
+      }}
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (e.target === ref.current && pressedBackdrop.current) onClose();
+        pressedBackdrop.current = false;
       }}
       className={cn(
-        "m-auto w-[calc(100%-2rem)] rounded-3xl border border-line bg-surface p-0 text-ink shadow-float",
+        "m-auto w-[calc(100%-2rem)] overscroll-contain rounded-3xl border border-line bg-surface p-0 text-ink shadow-float",
         "backdrop:bg-[rgb(36_42_37/0.35)] backdrop:backdrop-blur-[3px]",
         "open:animate-fade-up",
         size === "lg" ? "max-w-3xl" : "max-w-lg",
@@ -267,8 +323,8 @@ export function Dialog({
         >
           <X className="size-4" />
         </button>
-        {title ? <h2 className="pr-8 font-display text-[28px] leading-tight text-ink">{title}</h2> : null}
-        {description ? <p className="mt-2 text-[14px] leading-relaxed text-muted">{description}</p> : null}
+        {title ? <h2 id={`${id}-title`} className="break-words pr-8 font-display text-[28px] leading-tight text-ink">{title}</h2> : null}
+        {description ? <p id={`${id}-desc`} className="mt-2 text-[14px] leading-relaxed text-muted">{description}</p> : null}
         <div className={cn(title || description ? "mt-6" : "")}>{children}</div>
       </div>
     </dialog>
@@ -282,6 +338,7 @@ export function AccordionItem({ question, children }: { question: string; childr
   const id = useId();
   return (
     <div className="border-b border-line">
+      <h3>
       <button
         type="button"
         aria-expanded={open}
@@ -302,6 +359,7 @@ export function AccordionItem({ question, children }: { question: string; childr
           </svg>
         </span>
       </button>
+      </h3>
       <div
         id={id}
         className={cn(
@@ -309,7 +367,7 @@ export function AccordionItem({ question, children }: { question: string; childr
           open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
         )}
       >
-        <div className="overflow-hidden">
+        <div className="overflow-hidden" inert={!open}>
           <div className="max-w-2xl pb-6 text-[14.5px] leading-relaxed text-muted">{children}</div>
         </div>
       </div>
