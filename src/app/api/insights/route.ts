@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { generateStructured } from "@/server/ai/client";
+import { guardUsage } from "@/server/ai/guard";
 import { ApiError, handle, readJson } from "@/server/http";
 
 /**
@@ -58,6 +59,7 @@ Rules:
 export async function POST(req: Request) {
   return handle(async () => {
     const body = await readJson(req, RequestSchema);
+    await guardUsage(req, "text");
     if (body.totals.measuredPosts < MIN_MEASURED) {
       throw new ApiError(
         "invalid_request",
