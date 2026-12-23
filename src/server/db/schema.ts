@@ -539,6 +539,20 @@ export const userReports = pgTable(
   (t) => [index("reports_status_idx").on(t.status, t.createdAt)],
 );
 
+/* ════════════════════════ Studio workspace ════════════════════════ */
+
+/** Studio data (drafts, Brand DNA, tracked posts, calendar) synced from the browser. Private to its owner. */
+export const workspaces = pgTable("workspaces", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  data: jsonb("data").notNull(),
+  /** Optimistic concurrency: a save must name the revision it was based on. */
+  revision: integer("revision").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
 /** Fixed-window counters for app-level rate limits (works across serverless instances). */
 export const appRateLimits = pgTable("app_rate_limits", {
   key: text("key").primaryKey(),
