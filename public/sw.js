@@ -1,12 +1,16 @@
 /* Sagely service worker
  * - App shell + static assets cached so saved drafts (in localStorage) open offline.
  * - Navigations: network-first, falling back to the cached page, then /offline.
+ *   Only pages with no personal data in their HTML are cached (see CACHEABLE).
  * - /_next/static: cache-first (content-hashed, immutable).
  * - API routes are never cached.
  * - push / notificationclick handlers are ready for scheduled-post reminders.
  */
-const VERSION = "sagely-v1";
+const VERSION = "sagely-v2";
 const SHELL = ["/app", "/app/create", "/app/library", "/app/calendar", "/offline", "/icons/icon-192.png"];
+
+/** App shells render from localStorage in the browser. Profiles, chats and admin pages are never cached. */
+const CACHEABLE = /^\/(app(\/(create|library(\/[^/]+)?|calendar|brand-dna|performance|settings))?|offline|privacy|terms)?\/?$/;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -52,11 +56,14 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(VERSION).then((c) => c.put(req, copy));
+          if (res.ok && !res.redirected && CACHEABLE.test(url.pathname)) {
+            const copy = res.clone();
+            // One entry per page: query strings can hold pasted links or tokens.
+            caches.open(VERSION).then((c) => c.put(url.pathname, copy));
+          }
           return res;
         })
-        .catch(async () => (await caches.match(req)) || (await caches.match("/offline")) || Response.error()),
+        .catch(async () => (await caches.match(url.pathname)) || (await caches.match("/offline")) || Response.error()),
     );
   }
 });
