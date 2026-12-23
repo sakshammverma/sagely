@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { BookmarkPlus, ExternalLink, LayoutGrid, Library, List, Plus, Quote, Search, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { Button, LinkButton } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ChipGroup, Dialog, Segmented } from "@/components/ui/interactive";
 import { Badge, Card, EmptyState, Input, Label, Skeleton, Textarea } from "@/components/ui/primitives";
 import { SourceIcon, TargetIcon } from "@/components/ui/platform-icons";
 import { useToast } from "@/components/ui/toast";
-import { useHydrated, useWorkspace, workspace } from "@/lib/store";
+import { useWorkspace, workspace } from "@/lib/store";
 import type { SavedCreation, SourcePlatform } from "@/lib/types";
-import { cn, formatRelative } from "@/lib/utils";
+import { formatRelative } from "@/lib/utils";
 import { SourceThumb } from "./source-thumb";
+import { useWorkspacePending } from "./use-workspace-pending";
 
 type Tab = "creations" | "inspiration";
 type SourceFilter = "all" | SourcePlatform;
@@ -25,7 +27,7 @@ export function LibraryView() {
   return (
     <>
       <PageHeader
-        title="Content Library"
+        title="Post Library"
         description="Every repurposed video, its transcript and all post variations — searchable and ready to reuse."
         actions={
           <LinkButton href="/app/create" leading={<Plus className="size-4" />}>
@@ -60,9 +62,11 @@ function matches(c: SavedCreation, q: string) {
   const hay = [
     c.title,
     c.sourceUrl ?? "",
-    c.tags.join(" "),
+    c.tags.map((t) => `#${t}`).join(" "),
     c.analysis?.mainTopic ?? "",
-    ...c.result.linkedin.map((v) => `${v.hook} ${v.body}`),
+    c.analysis?.summary ?? "",
+    c.transcript ?? "",
+    ...c.result.linkedin.map((v) => `${v.hook} ${v.body} ${v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ")}`),
     ...c.result.x.map((v) => v.posts.join(" ")),
   ]
     .join(" ")
@@ -75,7 +79,7 @@ function matches(c: SavedCreation, q: string) {
 
 function Creations() {
   const ws = useWorkspace();
-  const hydrated = useHydrated();
+  const pending = useWorkspacePending();
   const [q, setQ] = useState("");
   const [source, setSource] = useState<SourceFilter>("all");
   const [output, setOutput] = useState<OutputFilter>("all");
@@ -96,9 +100,9 @@ function Creations() {
     [ws.creations, q, source, output, tag],
   );
 
-  if (!hydrated) {
+  if (pending && ws.creations.length === 0) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-64 rounded-[var(--radius-card)]" />
         ))}
@@ -170,28 +174,34 @@ function Creations() {
               { value: "x", label: "X", icon: <TargetIcon platform="x" className="size-3" /> },
             ]}
           />
-          <Segmented
-            size="sm"
-            value={view}
-            onChange={setView}
-            ariaLabel="View"
-            className="hidden sm:inline-flex"
-            options={[
-              { value: "grid", label: <LayoutGrid className="size-3.5" aria-label="Grid" /> },
-              { value: "list", label: <List className="size-3.5" aria-label="List" /> },
-            ]}
-          />
+          <div className="hidden shrink-0 sm:block">
+            <Segmented
+              size="sm"
+              value={view}
+              onChange={setView}
+              ariaLabel="View"
+              options={[
+                { value: "grid", label: <ViewIcon icon={<LayoutGrid className="size-3.5" />} name="Grid" />, hint: "Grid view" },
+                { value: "list", label: <ViewIcon icon={<List className="size-3.5" />} name="List" />, hint: "List view" },
+              ]}
+            />
+          </div>
         </div>
       </div>
 
       {allTags.length ? (
         <ChipGroup
           className="mb-5"
+          ariaLabel="Filter by tag"
           value={tag}
           onChange={setTag}
           options={[{ value: "all", label: "All tags" }, ...allTags.map((t) => ({ value: t, label: `#${t}` }))]}
         />
       ) : null}
+
+      <p role="status" className="sr-only">
+        {filtered.length === 1 ? "1 creation" : `${filtered.length} creations`}
+      </p>
 
       {filtered.length === 0 ? (
         <Card>
@@ -207,7 +217,7 @@ function Creations() {
           />
         </Card>
       ) : view === "grid" ? (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((c, i) => (
             <li key={c.id} className="animate-fade-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
               <CreationCard c={c} />
@@ -221,6 +231,15 @@ function Creations() {
           ))}
         </Card>
       )}
+    </>
+  );
+}
+
+function ViewIcon({ icon, name }: { icon: React.ReactNode; name: string }) {
+  return (
+    <>
+      {icon}
+      <span className="sr-only">{name}</span>
     </>
   );
 }
@@ -262,8 +281,8 @@ function CreationCard({ c }: { c: SavedCreation }) {
       <SourceThumb creation={c} className="aspect-[16/8] w-full rounded-none" />
       <div className="flex flex-1 flex-col p-4">
         <p className="text-[11.5px] text-muted">{formatRelative(c.createdAt)}</p>
-        <h3 className="mt-1 line-clamp-2 text-[15px] font-semibold leading-snug text-ink">{c.title}</h3>
-        <p className="mt-2 line-clamp-2 whitespace-pre-line text-[13px] leading-relaxed text-muted">{firstLine(c)}</p>
+        <h2 className="mt-1 line-clamp-2 break-words text-[15px] font-semibold leading-snug text-ink">{c.title}</h2>
+        <p className="mt-2 line-clamp-2 whitespace-pre-line break-words text-[13px] leading-relaxed text-muted">{firstLine(c)}</p>
         <div className="mt-auto pt-4">
           <CreationMeta c={c} />
         </div>
@@ -277,7 +296,7 @@ function CreationRow({ c }: { c: SavedCreation }) {
     <Link href={`/app/library/${c.id}`} className="flex items-center gap-4 px-4 py-3.5 transition hover:bg-canvas">
       <SourceThumb creation={c} className="h-14 w-24 shrink-0" showCaption={false} />
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-[14px] font-medium">{c.title}</h3>
+        <h2 className="truncate text-[14px] font-medium">{c.title}</h2>
         <p className="mt-0.5 truncate text-[12.5px] text-muted">{firstLine(c).replace(/\n/g, " ")}</p>
       </div>
       <div className="hidden shrink-0 md:block">
@@ -292,9 +311,11 @@ function CreationRow({ c }: { c: SavedCreation }) {
 
 function Inspiration() {
   const ws = useWorkspace();
-  const hydrated = useHydrated();
+  const pending = useWorkspacePending();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const intro = useRef<HTMLParagraphElement>(null);
   const [form, setForm] = useState({ text: "", author: "", url: "", note: "" });
 
   const save = (e: React.FormEvent) => {
@@ -317,7 +338,9 @@ function Inspiration() {
         <div className="flex items-start gap-3">
           <Quote className="mt-0.5 size-5 shrink-0 text-primary" />
           <div>
-            <p className="text-[14px] font-medium">Collect posts you admire</p>
+            <p ref={intro} tabIndex={-1} className="text-[14px] font-medium focus:outline-none">
+              Collect posts you admire
+            </p>
             <p className="mt-0.5 max-w-xl text-[13px] leading-relaxed text-muted">
               Save posts from people whose writing you like and note <em>why</em> they work. Use them to study
               structure and pacing — Sagely never copies their words into your drafts.
@@ -329,7 +352,7 @@ function Inspiration() {
         </Button>
       </Card>
 
-      {!hydrated ? (
+      {pending && ws.inspirations.length === 0 ? (
         <Skeleton className="h-40 rounded-[var(--radius-card)]" />
       ) : ws.inspirations.length === 0 ? (
         <Card>
@@ -344,15 +367,15 @@ function Inspiration() {
           {ws.inspirations.map((i) => (
             <li key={i.id} className="break-inside-avoid">
               <Card className="group p-5">
-                <p className="whitespace-pre-line text-[13.5px] leading-relaxed text-ink">{i.text}</p>
+                <p className="whitespace-pre-line break-words text-[13.5px] leading-relaxed text-ink">{i.text}</p>
                 {i.note ? (
-                  <p className="mt-3 rounded-xl bg-canvas px-3 py-2 text-[12.5px] leading-relaxed text-ink-soft">
+                  <p className="mt-3 break-words rounded-xl bg-canvas px-3 py-2 text-[12.5px] leading-relaxed text-ink-soft">
                     <span className="font-medium text-primary">Why it works: </span>
                     {i.note}
                   </p>
                 ) : null}
                 <div className="mt-4 flex items-center justify-between gap-2 text-[12px] text-muted">
-                  <span className="truncate">
+                  <span className="min-w-0 truncate">
                     {i.author || "Unknown author"} · {formatRelative(i.createdAt)}
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
@@ -361,7 +384,7 @@ function Inspiration() {
                         href={i.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="grid size-7 place-items-center rounded-lg hover:bg-cream"
+                        className="grid size-8 place-items-center rounded-lg hover:bg-cream"
                         aria-label="Open original post"
                       >
                         <ExternalLink className="size-3.5" />
@@ -369,9 +392,9 @@ function Inspiration() {
                     ) : null}
                     <button
                       type="button"
-                      onClick={() => workspace.removeInspiration(i.id)}
-                      className="grid size-7 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"
-                      aria-label="Remove"
+                      onClick={() => setRemoving(i.id)}
+                      className="grid size-8 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"
+                      aria-label={`Remove the saved post by ${i.author || "an unknown author"}`}
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -383,6 +406,20 @@ function Inspiration() {
         </ul>
       )}
 
+      <ConfirmDialog
+        open={!!removing}
+        title="Remove this saved post?"
+        description="The post and your note about it will be deleted. This can’t be undone."
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (removing) workspace.removeInspiration(removing);
+          setRemoving(null);
+          toast("Removed from inspiration");
+          // The button that opened this went with the card, so give focus somewhere sensible to land.
+          requestAnimationFrame(() => intro.current?.focus({ preventScroll: true }));
+        }}
+        onClose={() => setRemoving(null)}
+      />
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
@@ -402,7 +439,7 @@ function Inspiration() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <Label htmlFor="insp-author">Author</Label>
+              <Label htmlFor="insp-author">Author (optional)</Label>
               <Input
                 id="insp-author"
                 value={form.author}
@@ -422,7 +459,7 @@ function Inspiration() {
             </div>
           </div>
           <div>
-            <Label htmlFor="insp-note">Why does it work?</Label>
+            <Label htmlFor="insp-note">Why does it work? (optional)</Label>
             <Input
               id="insp-note"
               value={form.note}
@@ -430,7 +467,7 @@ function Inspiration() {
               placeholder="e.g. Two-line hook with a number, then a single lesson"
             />
           </div>
-          <div className={cn("flex justify-end gap-2 pt-1")}>
+          <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>

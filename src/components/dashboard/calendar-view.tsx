@@ -199,7 +199,7 @@ export function CalendarView() {
                           <button
                             type="button"
                             onClick={() => setOpenDay(d)}
-                            aria-label={`Show all ${list.length} posts on ${dayLabel(d)}`}
+                            aria-label={`+${list.length - 3} more: show all ${list.length} posts on ${dayLabel(d)}`}
                             className="flex min-h-6 w-full items-center rounded-lg px-1.5 text-left text-[11.5px] font-medium text-primary transition hover:bg-cream pointer-coarse:min-h-8"
                           >
                             +{list.length - 3} more
@@ -254,7 +254,6 @@ export function CalendarView() {
         <span className="hidden md:inline">Drag a planned post to another day, or open it to pick a new time.</span>
       </div>
 
-      <PlanPostDialog open={!!plan} onClose={() => setPlan(null)} initial={plan ?? undefined} allowPickFromLibrary />
       <Dialog open={!!openDay} onClose={() => setOpenDay(null)} title={openDay ? dayLabel(openDay) : "Posts"}>
         {openDay ? (
           <>
@@ -288,6 +287,8 @@ export function CalendarView() {
           </>
         ) : null}
       </Dialog>
+      {/* After the day dialog, so that one has closed and handed focus back before these open. */}
+      <PlanPostDialog open={!!plan} onClose={() => setPlan(null)} initial={plan ?? undefined} allowPickFromLibrary />
       <EntryDialog
         entry={selected}
         onClose={() => setSelected(null)}
@@ -347,40 +348,59 @@ function EntryDialog({
   onClose: () => void;
   onRemoved: () => void;
 }) {
+  const [confirming, setConfirming] = useState(false);
   return (
-    <Dialog
-      open={!!entry}
-      onClose={onClose}
-      title={entry?.kind === "published" ? "Published post" : "Planned post"}
-      description={
-        entry
-          ? entry.date.toLocaleString(undefined, {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            })
-          : undefined
-      }
-    >
-      {entry ? (
-        <EntryBody
-          key={entry.id}
-          entry={entry}
-          onClose={onClose}
-          onRemoved={onRemoved}
-        />
-      ) : null}
-    </Dialog>
+    <>
+      <Dialog
+        open={!!entry}
+        onClose={onClose}
+        title={entry?.kind === "published" ? "Published post" : "Planned post"}
+        description={
+          entry
+            ? entry.date.toLocaleString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+              })
+            : undefined
+        }
+      >
+        {entry ? (
+          <EntryBody
+            key={entry.id}
+            entry={entry}
+            onClose={onClose}
+            onRemove={() => setConfirming(true)}
+          />
+        ) : null}
+      </Dialog>
+      {/* A sibling, not a child: React passes a nested dialog’s close event on to its parent dialog. */}
+      <ConfirmDialog
+        open={confirming && !!entry}
+        title="Remove this post?"
+        description={
+          entry?.post.creationId
+            ? "It comes off your calendar. The draft stays in your Post Library."
+            : "It comes off your calendar and its text is deleted. This can’t be undone."
+        }
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (entry) workspace.removePlanned(entry.id);
+          setConfirming(false);
+          onRemoved();
+        }}
+        onClose={() => setConfirming(false)}
+      />
+    </>
   );
 }
 
-function EntryBody({ entry, onClose, onRemoved }: { entry: Entry; onClose: () => void; onRemoved: () => void }) {
+function EntryBody({ entry, onClose, onRemove }: { entry: Entry; onClose: () => void; onRemove: () => void }) {
   const toast = useToast();
   const [when, setWhen] = useState(toLocalInput(entry.date));
   const [invalid, setInvalid] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const text = entry.kind === "planned" ? entry.post.text : entry.post.content;
 
   const reschedule = (e: React.FormEvent) => {
@@ -434,7 +454,7 @@ function EntryBody({ entry, onClose, onRemoved }: { entry: Entry; onClose: () =>
               variant="ghost"
               size="sm"
               leading={<Trash2 className="size-3.5" />}
-              onClick={() => setConfirming(true)}
+              onClick={onRemove}
             >
               Remove
             </Button>
@@ -446,21 +466,6 @@ function EntryBody({ entry, onClose, onRemoved }: { entry: Entry; onClose: () =>
             <Send className="mt-0.5 size-3.5 shrink-0" />
             After you post it, log it from your Post Library or the Performance page to track how it does.
           </p>
-          <ConfirmDialog
-            open={confirming}
-            title="Remove this post?"
-            description={
-              entry.post.creationId
-                ? "It comes off your calendar. The draft stays in your Post Library."
-                : "It comes off your calendar and its text is deleted. This can’t be undone."
-            }
-            confirmLabel="Remove"
-            onConfirm={() => {
-              workspace.removePlanned(entry.id);
-              onRemoved();
-            }}
-            onClose={() => setConfirming(false)}
-          />
         </>
       ) : (
         <div className="flex justify-end">

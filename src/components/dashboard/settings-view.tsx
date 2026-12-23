@@ -12,7 +12,7 @@ import { Badge, Card, Input, Label, Progress, Skeleton } from "@/components/ui/p
 import { useToast } from "@/components/ui/toast";
 import { PLANS, getPlan, type PlanId } from "@/lib/plans";
 import { useHydrated, useWorkspace, workspace } from "@/lib/store";
-import { authClient } from "@/lib/auth-client";
+import { authClient, unreachable } from "@/lib/auth-client";
 import { useCapabilities, type Capabilities } from "@/lib/use-capabilities";
 import { useSyncStatus } from "@/lib/workspace-sync";
 import { cn } from "@/lib/utils";
@@ -125,7 +125,7 @@ function AccountSection() {
 
   async function resend() {
     setBusy(true);
-    const res = await authClient.sendVerificationEmail({ email: user!.email, callbackURL: "/app/settings" });
+    const res = await authClient.sendVerificationEmail({ email: user!.email, callbackURL: "/app/settings" }).catch(unreachable);
     setBusy(false);
     if (res.error) toast("Couldn’t send the email. Try again in a minute.", "error");
     else setSent(true);
@@ -197,7 +197,7 @@ function PlanSection() {
               {used} / {plan.generationsPerMonth}
             </span>
           </div>
-          <Progress value={(used / plan.generationsPerMonth) * 100} className="mt-2" />
+          <Progress value={(used / plan.generationsPerMonth) * 100} label="Repurposes used this month" className="mt-2" />
           <p className="mt-2 text-[12px] text-muted">
             {plan.samplesPerProfile} Brand DNA samples · {plan.brandProfiles} brand profile{plan.brandProfiles > 1 ? "s" : ""}
           </p>
@@ -248,7 +248,7 @@ function IntegrationsSection() {
       action={
         <Link
           href="/app/accounts"
-          className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline"
+          className="-my-1.5 inline-flex items-center gap-1 py-1.5 text-[13px] font-medium text-primary hover:underline"
         >
           Accounts <ArrowRight className="size-3.5" />
         </Link>
@@ -337,8 +337,10 @@ function InstallSection() {
       ) : isIOS ? (
         <p className="flex items-start gap-2 text-[13.5px] leading-relaxed text-ink-soft">
           <Share className="mt-0.5 size-4 shrink-0 text-sage" />
-          In Safari, tap <span className="font-medium">Share</span>, then{" "}
-          <span className="font-medium">Add to Home Screen</span>.
+          <span>
+            In Safari, tap <span className="font-medium">Share</span>, then{" "}
+            <span className="font-medium">Add to Home Screen</span>.
+          </span>
         </p>
       ) : (
         <p className="text-[13.5px] leading-relaxed text-muted">

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { useMe } from "@/components/app/me";
 import {
   ArrowLeft,
   CalendarPlus,
@@ -21,24 +22,31 @@ import { Badge, Card, CardHeader, EmptyState, Skeleton } from "@/components/ui/p
 import { LinkedInIcon, SourceIcon, TargetIcon, XIcon, sourceLabel } from "@/components/ui/platform-icons";
 import { useToast } from "@/components/ui/toast";
 import { STYLES, labelFor } from "@/lib/options";
-import { useHydrated, useWorkspace, workspace } from "@/lib/store";
+import { useWorkspace, workspace } from "@/lib/store";
 import type { LinkedInVariant, SavedCreation, TargetPlatform, XVariant } from "@/lib/types";
-import { cn, formatRelative } from "@/lib/utils";
+import { cn, formatRelative, wordCount } from "@/lib/utils";
+import { useSyncStatus } from "@/lib/workspace-sync";
 import { CopyButton } from "./copy-button";
 import { creationToMarkdown, downloadFile, linkedinText, slugify, xText } from "./helpers";
 import { PlanPostDialog, type PlanPostInitial } from "./plan-post-dialog";
 import { SourceThumb } from "./source-thumb";
 import { TagEditor } from "./tag-editor";
+import { useWorkspacePending } from "./use-workspace-pending";
 
 type LogInitial = React.ComponentProps<typeof LogPublishedDialog>["initial"];
 
 export function CreationDetail() {
   const params = useParams<{ id: string }>();
   const ws = useWorkspace();
-  const hydrated = useHydrated();
+  const router = useRouter();
+  const toast = useToast();
+  const me = useMe();
+  const sync = useSyncStatus();
+  const pending = useWorkspacePending();
+  const [deleted, setDeleted] = useState(false);
   const c = ws.creations.find((x) => x.id === params.id);
 
-  if (!hydrated) {
+  if (!c && (pending || deleted)) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-10 w-2/3" />
@@ -50,22 +58,38 @@ export function CreationDetail() {
   if (!c) {
     return (
       <Card className="mt-6">
+        <h1 className="sr-only">Creation not found</h1>
         <EmptyState
           icon={<FileSearch className="size-5" />}
           title="This creation isn’t here"
-          description="It may have been deleted, or it was saved in a different browser. Your library lives on the device where you created it."
-          action={<LinkButton href="/app/library">Back to library</LinkButton>}
+          description={
+            !me.data?.user
+              ? "It may have been deleted, or it was saved in a different browser. While you’re signed out, your library stays on the device where you created it."
+              : sync.state === "error"
+                ? "We couldn’t sync with your account just now, so it may not have reached this device. We’ll keep trying."
+                : "It may have been deleted, or it hasn’t synced yet from the device where you created it."
+          }
+          action={<LinkButton href="/app/library">Back to Post Library</LinkButton>}
         />
       </Card>
     );
   }
 
-  return <Detail c={c} />;
+  return (
+    <Detail
+      c={c}
+      onDelete={() => {
+        // Shows a skeleton, not “isn’t here”, until the library opens.
+        setDeleted(true);
+        workspace.removeCreation(c.id);
+        toast("Creation deleted");
+        router.replace("/app/library");
+      }}
+    />
+  );
 }
 
-function Detail({ c }: { c: SavedCreation }) {
-  const router = useRouter();
-  const toast = useToast();
+function Detail({ c, onDelete }: { c: SavedCreation; onDelete: () => void }) {
   const hasLinkedIn = c.result.linkedin.length > 0;
   const [platform, setPlatform] = useState<TargetPlatform>(hasLinkedIn ? "linkedin" : "x");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -89,9 +113,9 @@ function Detail({ c }: { c: SavedCreation }) {
     <div className="pb-10">
       <Link
         href="/app/library"
-        className="mb-5 inline-flex items-center gap-1.5 text-[13px] font-medium text-muted transition hover:text-ink"
+        className="-mt-2 mb-3 inline-flex items-center gap-1.5 py-2 text-[13px] font-medium text-muted transition hover:text-ink"
       >
-        <ArrowLeft className="size-3.5" /> Library
+        <ArrowLeft className="size-3.5" /> Post Library
       </Link>
 
       <header className="mb-8 flex animate-fade-up flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -109,7 +133,7 @@ function Detail({ c }: { c: SavedCreation }) {
             {c.profileId ? <Badge tone="green">Brand voice</Badge> : null}
             {c.usedPerformance ? <Badge tone="sage">Performance-informed</Badge> : null}
           </div>
-          <h1 className="max-w-3xl font-display text-[32px] leading-[1.08] tracking-[-0.015em] sm:text-[40px]">{c.title}</h1>
+          <h1 className="max-w-3xl break-words font-display text-[32px] leading-[1.08] tracking-[-0.015em] sm:text-[40px]">{c.title}</h1>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
           <LinkButton href={`/app/create?from=${c.id}`} leading={<RefreshCw className="size-4" />}>
@@ -128,7 +152,7 @@ function Detail({ c }: { c: SavedCreation }) {
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <Segmented
@@ -163,10 +187,10 @@ function Detail({ c }: { c: SavedCreation }) {
                   onLog={() => logLinkedIn(v)}
                   onPlan={() => setPlan({ text: linkedinText(v), platform: "linkedin", creationId: c.id })}
                 >
-                  <p className="whitespace-pre-line text-[14.5px] font-semibold leading-relaxed text-ink">{v.hook}</p>
-                  <p className="mt-3 whitespace-pre-line text-[14px] leading-relaxed text-ink-soft">{v.body}</p>
+                  <p className="whitespace-pre-line break-words text-[14.5px] font-semibold leading-relaxed text-ink">{v.hook}</p>
+                  <p className="mt-3 whitespace-pre-line break-words text-[14px] leading-relaxed text-ink-soft">{v.body}</p>
                   {v.hashtags.length ? (
-                    <p className="mt-3 text-[13.5px] text-linkedin">
+                    <p className="mt-3 break-words text-[13.5px] text-linkedin">
                       {v.hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ")}
                     </p>
                   ) : null}
@@ -190,7 +214,7 @@ function Detail({ c }: { c: SavedCreation }) {
                             {j + 1}/{v.posts.length}
                           </span>
                         ) : null}
-                        <p className="whitespace-pre-line text-[14px] leading-relaxed text-ink">{p}</p>
+                        <p className="whitespace-pre-line break-words text-[14px] leading-relaxed text-ink">{p}</p>
                         <span
                           className={cn(
                             "mt-2 block text-right text-[11px] tabular-nums",
@@ -222,8 +246,8 @@ function Detail({ c }: { c: SavedCreation }) {
                   <span className="font-medium text-ink">Why this visual: </span>
                   {c.result.visual.rationale}
                   <br />
-                  <Link href={`/app/create?from=${c.id}`} className="mt-2 inline-block font-medium text-primary hover:underline">
-                    Open in studio to render & download →
+                  <Link href={`/app/create?from=${c.id}`} className="mt-1 inline-block py-1.5 font-medium text-primary hover:underline">
+                    Open in studio to render and download <span aria-hidden>→</span>
                   </Link>
                 </p>
               </div>
@@ -241,7 +265,7 @@ function Detail({ c }: { c: SavedCreation }) {
                   href={c.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-1.5 inline-flex max-w-full items-center gap-1.5 text-[13.5px] font-medium text-primary hover:underline"
+                  className="mt-0.5 inline-flex max-w-full items-center gap-1.5 py-1.5 text-[13.5px] font-medium text-primary hover:underline"
                 >
                   <span className="truncate">{c.sourceUrl.replace(/^https?:\/\/(www\.)?/, "")}</span>
                   <ExternalLink className="size-3.5 shrink-0" />
@@ -258,7 +282,7 @@ function Detail({ c }: { c: SavedCreation }) {
 
           {c.analysis ? (
             <Card>
-              <CardHeader title="Content understanding" description={c.analysis.tone} />
+              <CardHeader as="h2" title="Content understanding" description={c.analysis.tone} />
               <div className="space-y-4 px-5 pb-5 pt-4 text-[13.5px] sm:px-6 sm:pb-6">
                 <div>
                   <p className="text-[12px] text-muted">Main topic</p>
@@ -268,8 +292,8 @@ function Detail({ c }: { c: SavedCreation }) {
                   <div>
                     <p className="text-[12px] text-muted">Key takeaways</p>
                     <ul className="mt-1.5 space-y-1.5">
-                      {c.analysis.keyTakeaways.map((t) => (
-                        <li key={t} className="flex gap-2 leading-snug text-ink-soft">
+                      {c.analysis.keyTakeaways.map((t, i) => (
+                        <li key={i} className="flex gap-2 leading-snug text-ink-soft">
                           <span className="mt-[7px] size-1 shrink-0 rounded-full bg-sage" />
                           {t}
                         </li>
@@ -280,8 +304,8 @@ function Detail({ c }: { c: SavedCreation }) {
                 {c.analysis.quotes.length ? (
                   <div>
                     <p className="text-[12px] text-muted">Quotable lines</p>
-                    {c.analysis.quotes.map((q) => (
-                      <blockquote key={q} className="mt-1.5 border-l-2 border-wine/60 pl-3 font-display text-[16px] italic leading-snug">
+                    {c.analysis.quotes.map((q, i) => (
+                      <blockquote key={i} className="mt-1.5 border-l-2 border-wine/60 pl-3 font-display text-[16px] italic leading-snug">
                         {q}
                       </blockquote>
                     ))}
@@ -296,8 +320,8 @@ function Detail({ c }: { c: SavedCreation }) {
           ) : null}
 
           {c.transcript ? (
-            <Disclosure title="Transcript" description={`${c.transcript.split(/\s+/).length.toLocaleString()} words`}>
-              <p className="thin-scroll max-h-80 overflow-y-auto whitespace-pre-line text-[13px] leading-relaxed text-ink-soft">
+            <Disclosure title="Transcript" description={`${wordCount(c.transcript).toLocaleString()} words`}>
+              <p className="thin-scroll max-h-80 overflow-y-auto whitespace-pre-line break-words text-[13px] leading-relaxed text-ink-soft">
                 {c.transcript}
               </p>
               <div className="mt-3">
@@ -324,11 +348,7 @@ function Detail({ c }: { c: SavedCreation }) {
           <Button
             variant="danger"
             leading={<Trash2 className="size-4" />}
-            onClick={() => {
-              workspace.removeCreation(c.id);
-              toast("Creation deleted");
-              router.push("/app/library");
-            }}
+            onClick={onDelete}
           >
             Delete
           </Button>
@@ -358,12 +378,18 @@ function VariantCard({
   return (
     <Card className="animate-fade-up overflow-hidden" style={{ animationDelay: `${index * 60}ms` }}>
       <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-        <div className="flex items-center gap-2 text-[13px]">
-          <TargetIcon platform={platform} className="size-3.5" />
-          <span className="font-medium">Variation {index + 1}</span>
-          <Badge tone="sage">{angle}</Badge>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+          <TargetIcon platform={platform} className="size-3.5 shrink-0" />
+          <h2 className="font-medium">
+            <span className="sr-only">{platform === "x" ? "X" : "LinkedIn"} </span>Variation {index + 1}
+          </h2>
+          <Badge tone="sage" className="max-w-full">
+            <span className="truncate" title={angle}>
+              {angle}
+            </span>
+          </Badge>
         </div>
-        <span className="text-[12px] tabular-nums text-muted">{text.length.toLocaleString()} chars</span>
+        <span className="shrink-0 text-[12px] tabular-nums text-muted">{text.length.toLocaleString()} chars</span>
       </div>
       <div className="px-5 py-5">{children}</div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line bg-canvas/50 px-5 py-3">
