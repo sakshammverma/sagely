@@ -11,20 +11,20 @@ import type { RoomCard as Card } from "./types";
 export function RoomCard({ card, actions, topRight, className }: { card: Card; actions?: ReactNode; topRight?: ReactNode; className?: string }) {
   return (
     <article className={cn("overflow-hidden rounded-3xl border border-line bg-surface shadow-soft", className)}>
-      <div className="grid md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <div className="relative aspect-[4/5] bg-gradient-to-br from-accent to-cream md:aspect-auto md:min-h-[420px]">
           {card.photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={card.photoUrl} alt="" className="absolute inset-0 size-full object-cover" />
+            <img src={card.photoUrl} alt={`${card.displayName}’s photo`} className="absolute inset-0 size-full object-cover" />
           ) : (
-            <div className="absolute inset-0 grid place-items-center font-display text-[96px] text-primary/30">
-              {card.displayName.charAt(0).toUpperCase()}
+            <div aria-hidden className="absolute inset-0 grid place-items-center font-display text-[96px] text-primary/30">
+              {Array.from(card.displayName)[0]?.toUpperCase()}
             </div>
           )}
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-ink/70 to-transparent p-5 pt-16 text-[#fbfaf5]">
-            <h2 className="font-display text-[34px] leading-none">
-              {card.displayName}
-              {card.age ? <span className="ml-2 text-[26px] opacity-90">{card.age}</span> : null}
+            <h2 className="break-words font-display text-[34px] leading-none">
+              {card.displayName}{" "}
+              {card.age ? <span className="ml-1 text-[26px] opacity-90">{card.age}</span> : null}
             </h2>
             {card.city ? (
               <p className="mt-1.5 flex items-center gap-1 text-[13px] opacity-90">
@@ -39,7 +39,7 @@ export function RoomCard({ card, actions, topRight, className }: { card: Card; a
         <div className="flex flex-col gap-5 p-5 sm:p-6">
           <CompatibilityBlock score={card.compatibility.score} reasons={card.compatibility.reasons} />
 
-          {card.intro ? <p className="text-[14.5px] leading-relaxed text-ink-soft">{card.intro}</p> : null}
+          {card.intro ? <p className="whitespace-pre-line break-words text-[14.5px] leading-relaxed text-ink-soft">{card.intro}</p> : null}
 
           <div className="flex flex-wrap gap-1.5">
             {card.sharedConnectionTypes.map((t) => (
@@ -65,7 +65,7 @@ export function RoomCard({ card, actions, topRight, className }: { card: Card; a
 
           {card.favorites.length ? (
             <div>
-              <p className="mb-2 text-[12px] font-medium uppercase tracking-[0.1em] text-faint">Favorite saves</p>
+              <p className="mb-2 text-[12px] font-medium uppercase tracking-[0.1em] text-faint">Favourite saves</p>
               <div className="grid grid-cols-3 gap-2">
                 {card.favorites.slice(0, 6).map((f) => (
                   <a
@@ -76,6 +76,7 @@ export function RoomCard({ card, actions, topRight, className }: { card: Card; a
                     className="group relative block aspect-[4/5] overflow-hidden rounded-xl bg-cream"
                     title={`${f.title ?? "Saved post"}${f.creatorName ? ` — ${f.creatorName}` : ""}`}
                   >
+                    <span className="sr-only">{f.title ?? "Saved post"}, opens in a new tab: </span>
                     <ReelThumb reel={f} />
                     <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 truncate bg-ink/65 px-1.5 py-1 text-[10.5px] text-[#fbfaf5]">
                       <PlatformGlyph platform={f.platform} className="size-3" />
@@ -99,7 +100,7 @@ export function CompatibilityBlock({ score, reasons, compact }: { score: number;
     <div className={cn("rounded-2xl border border-line bg-canvas", compact ? "p-3" : "p-4")}>
       <div className="flex items-center gap-3">
         <div className="relative grid size-12 shrink-0 place-items-center">
-          <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90">
+          <svg aria-hidden viewBox="0 0 36 36" className="absolute inset-0 -rotate-90">
             <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--color-line)" strokeWidth="3" />
             <circle
               cx="18"
@@ -112,7 +113,10 @@ export function CompatibilityBlock({ score, reasons, compact }: { score: number;
               strokeDasharray={`${(score / 100) * 97.4} 97.4`}
             />
           </svg>
-          <span className="text-[13px] font-semibold tabular-nums text-ink">{score}</span>
+          <span className="text-[13px] font-semibold tabular-nums text-ink">
+            {score}
+            <span className="sr-only">% in common</span>
+          </span>
         </div>
         <div>
           <p className="flex items-center gap-1.5 text-[13.5px] font-medium text-ink">

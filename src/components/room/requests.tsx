@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Inbox, MessageCircle, Send, X } from "lucide-react";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/interactive";
+import { LoadError } from "@/components/ui/load-error";
 import { EmptyState, Skeleton } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { Avatar } from "@/components/social/avatar";
@@ -20,20 +21,35 @@ export function Requests() {
   const [tab, setTab] = useState<"received" | "sent">("received");
   const [data, setData] = useState<{ received: RequestItem[]; sent: SentRequest[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<{ userId: string; kind: "like" | "pass" | "withdraw" } | null>(null);
   const [matched, setMatched] = useState<{ name: string; conversationId: string | null } | null>(null);
+  const [tick, setTick] = useState(0);
+  const region = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
 
   useEffect(() => {
-    getJson<{ received: RequestItem[]; sent: SentRequest[] }>("/api/room/requests").then((r) => {
-      if (r.ok) setData({ received: r.received, sent: r.sent });
-      else setError(r.error.message);
+    const ctrl = new AbortController();
+    getJson<{ received: RequestItem[]; sent: SentRequest[] }>("/api/room/requests", ctrl.signal).then((r) => {
+      if (ctrl.signal.aborted) return;
+      if (!r.ok) return setError(r.error.message);
+      setData({ received: r.received, sent: r.sent });
+      setError(null);
+      // Seeing the requests clears "wants to connect" notifications.
+      requestJson("POST", "/api/notifications/read", { kinds: ["room_like"] }).then(() => me.refresh());
     });
-    // Opening requests clears "wants to connect" notifications.
-    requestJson("POST", "/api/notifications/read", { kinds: ["room_like"] }).then(() => me.refresh());
+    return () => ctrl.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [tick]);
+
+  // The button just pressed went with its row, so keep focus on the list.
+  useEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    region.current?.focus({ preventScroll: true });
+  }, [data]);
 
   function drop(userId: string, list: "received" | "sent") {
+    moved.current = true;
     setData((d) => {
       if (!d) return d;
       return list === "received"
@@ -43,33 +59,63 @@ export function Requests() {
   }
 
   async function respond(item: RequestItem, kind: "like" | "pass") {
-    setBusy(item.card.userId);
-    const r = await requestJson<{ matched: boolean; conversationId: string | null }>("POST", "/api/room/like", { userId: item.card.userId, kind });
+    const { userId, displayName } = item.card;
+    setBusy({ userId, kind });
+    const r = await requestJson<{ matched: boolean; conversationId: string | null }>("POST", "/api/room/like", { userId, kind });
     setBusy(null);
-    if (!r.ok) return toast(r.error.message, "error");
-    drop(item.card.userId, "received");
-    if (r.matched) setMatched({ name: item.card.displayName, conversationId: r.conversationId });
-    else toast("Declined — they won’t be notified.");
+    if (!r.ok) {
+      toast(r.error.message, "error");
+      if (r.error.code === "not_found") drop(userId, "received");
+      return;
+    }
+    drop(userId, "received");
+    if (kind === "pass") return toast("Declined — they won’t be notified.");
+    if (r.matched) {
+      setMatched({ name: displayName, conversationId: r.conversationId });
+      // The banner is at the top of the list, which may be scrolled away.
+      toast(`You and ${displayName} matched`);
+    } else {
+      // They withdrew in the meantime, so this is now a like of yours.
+      toast(`You liked ${displayName}`);
+      setTick((n) => n + 1);
+    }
   }
 
   async function withdraw(s: SentRequest) {
-    setBusy(s.userId);
+    setBusy({ userId: s.userId, kind: "withdraw" });
     const r = await requestJson("DELETE", "/api/room/like", { userId: s.userId, what: "like" });
     setBusy(null);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) {
+      toast(r.error.message, "error");
+      if (r.error.code === "conflict") drop(s.userId, "sent");
+      return;
+    }
     drop(s.userId, "sent");
     toast("Request withdrawn");
   }
 
-  if (error) return <p className="rounded-2xl border border-line bg-surface px-5 py-4 text-[14px] text-ink-soft">{error}</p>;
-  if (!data) return <Skeleton className="h-80 rounded-3xl" />;
+  const isBusy = (userId: string, kind: "like" | "pass" | "withdraw") => busy?.userId === userId && busy.kind === kind;
+
+  if (!data) {
+    if (!error) return <Skeleton className="h-80 rounded-3xl" />;
+    return (
+      <LoadError
+        title="Couldn’t load your requests"
+        message={error}
+        onRetry={() => {
+          setError(null);
+          setTick((n) => n + 1);
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="space-y-5">
+    <div ref={region} tabIndex={-1} role="group" aria-label="Requests" className="space-y-5">
       <Segmented
         value={tab}
         onChange={setTab}
-        ariaLabel="Requests"
+        ariaLabel="Show requests"
         options={[
           { value: "received", label: `Received (${data.received.length})` },
           { value: "sent", label: `Sent (${data.sent.length})` },
@@ -95,7 +141,7 @@ export function Requests() {
                 {item.note ? (
                   <div className="rounded-2xl border border-line bg-cream/60 px-4 py-3 text-[14px] text-ink-soft">
                     <span className="text-[12px] font-medium uppercase tracking-[0.1em] text-faint">Their note · {formatRelative(item.createdAt)}</span>
-                    <p className="mt-1">“{item.note}”</p>
+                    <p className="mt-1 break-words">“{item.note}”</p>
                   </div>
                 ) : null}
                 <RoomCard
@@ -103,11 +149,11 @@ export function Requests() {
                   topRight={<SafetyMenu userId={item.card.userId} name={item.card.displayName} targetType="room_profile" onBlocked={() => drop(item.card.userId, "received")} />}
                   actions={
                     <div className="flex gap-2">
-                      <Button variant="secondary" onClick={() => respond(item, "pass")} disabled={busy === item.card.userId} leading={<X className="size-4" />}>
-                        Decline
+                      <Button variant="secondary" onClick={() => respond(item, "pass")} loading={isBusy(item.card.userId, "pass")} disabled={busy !== null} leading={<X className="size-4" />}>
+                        Decline<span className="sr-only"> {item.card.displayName}</span>
                       </Button>
-                      <Button onClick={() => respond(item, "like")} loading={busy === item.card.userId} leading={<Check className="size-4" />}>
-                        Accept
+                      <Button onClick={() => respond(item, "like")} loading={isBusy(item.card.userId, "like")} disabled={busy !== null} leading={<Check className="size-4" />}>
+                        Accept<span className="sr-only"> {item.card.displayName}</span>
                       </Button>
                     </div>
                   }
@@ -126,11 +172,11 @@ export function Requests() {
             <li key={s.userId} className="flex items-center gap-3 px-4 py-3.5">
               <Avatar src={s.photoUrl} name={s.displayName} size={44} />
               <div className="min-w-0 flex-1">
-                <p className="text-[14px] font-medium text-ink">{s.displayName}</p>
-                <p className="truncate text-[12.5px] text-muted">{s.note ? `“${s.note}”` : "Liked"} · {formatRelative(s.createdAt)}</p>
+                <p className="break-words text-[14px] font-medium text-ink">{s.displayName}</p>
+                <p className="break-words text-[12.5px] text-muted">{s.note ? `“${s.note}”` : "Liked"} · {formatRelative(s.createdAt)}</p>
               </div>
-              <Button variant="ghost" size="sm" loading={busy === s.userId} onClick={() => withdraw(s)}>
-                Withdraw
+              <Button variant="ghost" size="sm" loading={isBusy(s.userId, "withdraw")} disabled={busy !== null} onClick={() => withdraw(s)}>
+                Withdraw<span className="sr-only"> request to {s.displayName}</span>
               </Button>
             </li>
           ))}

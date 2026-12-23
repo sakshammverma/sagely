@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { LinkButton } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
 import { EmptyState, Skeleton } from "@/components/ui/primitives";
 import { Avatar } from "@/components/social/avatar";
 import { SignInCard } from "@/components/room/room-shell";
@@ -19,32 +20,41 @@ export function Inbox() {
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const request = useRef<AbortController | null>(null);
+
+  // Only the latest request counts, so a slow answer can’t replace a newer one.
+  const load = useCallback(async () => {
+    request.current?.abort();
+    const ctrl = new AbortController();
+    request.current = ctrl;
+    const r = await getJson<Data>("/api/messages", ctrl.signal);
+    if (ctrl.signal.aborted) return;
+    setSignedOut(!r.ok && r.error.code === "unauthorized");
+    if (r.ok) setData({ member: r.member, conversations: r.conversations });
+    setError(r.ok ? null : r.error.message);
+  }, []);
+
   useEffect(() => {
-    let alive = true;
-    const load = () =>
-      getJson<Data>("/api/messages").then((r) => {
-        if (!alive) return;
-        if (r.ok) setData({ member: r.member, conversations: r.conversations });
-        else if (r.error.code === "unauthorized") setSignedOut(true);
-        else setError(r.error.message);
-      });
-    load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 15_000);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
+    void load();
+    const t = setInterval(() => document.visibilityState === "visible" && void load(), 15_000);
     return () => {
-      alive = false;
+      request.current?.abort();
       clearInterval(t);
     };
-  }, []);
+  }, [load]);
 
   return (
     <>
       <PageHeader title="Messages" description="Private conversations with your matches from The Room." />
       {signedOut ? (
         <SignInCard next="/app/messages" />
-      ) : error ? (
-        <p className="rounded-2xl border border-line bg-surface px-5 py-4 text-[14px] text-ink-soft">{error}</p>
       ) : !data ? (
-        <Skeleton className="h-72 rounded-3xl" />
+        error ? (
+          <LoadError title="Couldn’t load your messages" message={error} onRetry={load} />
+        ) : (
+          <Skeleton className="h-72 rounded-3xl" />
+        )
       ) : !data.conversations.length ? (
         <div className="rounded-3xl border border-line bg-surface">
           <EmptyState
@@ -62,7 +72,7 @@ export function Inbox() {
         <ul className="divide-y divide-line overflow-hidden rounded-3xl border border-line bg-surface">
           {data.conversations.map((c) => (
             <li key={c.conversationId}>
-              <Link href={`/app/messages/${c.conversationId}`} className="flex items-center gap-3.5 px-4 py-3.5 transition hover:bg-cream/60 sm:px-5">
+              <Link href={`/app/messages/${c.conversationId}`} className="relative flex items-center gap-3.5 px-4 py-3.5 transition hover:bg-cream/60 focus-visible:outline-offset-[-2px] sm:px-5">
                 <Avatar src={c.photoUrl} name={c.displayName} size={48} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
@@ -73,14 +83,19 @@ export function Inbox() {
                   </div>
                   <p className={cn("truncate text-[13px]", c.unread ? "text-ink" : "text-muted")}>
                     {c.lastMessage
-                      ? `${c.lastMessage.fromMe ? "You: " : ""}${c.lastMessage.body || (c.lastMessage.hasAttachment ? "Shared a save" : "")}`
+                      ? `${c.lastMessage.fromMe ? "You: " : ""}${c.lastMessage.body || (c.lastMessage.hasAttachment ? "Sent an attachment" : "")}`
                       : "New match — say hello"}
                   </p>
                 </div>
                 {c.unread ? (
-                  <span className="grid min-w-5 place-items-center rounded-full bg-wine px-1.5 text-[11px] font-semibold leading-5 text-[#fbfaf5]">
-                    {c.unread}
-                  </span>
+                  <>
+                    <span aria-hidden className="grid min-w-5 shrink-0 place-items-center rounded-full bg-wine px-1.5 text-[11px] font-semibold leading-5 text-[#fbfaf5]">
+                      {c.unread > 99 ? "99+" : c.unread}
+                    </span>
+                    <span className="sr-only">
+                      {c.unread} unread {c.unread === 1 ? "message" : "messages"}
+                    </span>
+                  </>
                 ) : null}
               </Link>
             </li>

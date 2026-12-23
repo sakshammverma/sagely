@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Ban, Flag, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/interactive";
+import { Menu } from "@/components/ui/menu";
 import { Label, Textarea } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { requestJson } from "@/lib/api";
@@ -36,67 +38,35 @@ export function SafetyMenu({
   className?: string;
   variant?: "light" | "plain";
 }) {
-  const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"report" | "block" | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
 
   return (
-    <div ref={ref} className={cn("relative", className)}>
-      <button
-        type="button"
-        aria-label={`Safety options for ${name}`}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={cn(
+    <div className={className}>
+      <Menu
+        label={`Safety options for ${name}`}
+        trigger={<MoreHorizontal className="size-4" />}
+        triggerClassName={cn(
           "grid size-9 place-items-center rounded-full transition",
           variant === "light" ? "bg-surface/85 text-ink shadow-soft backdrop-blur hover:bg-surface" : "text-muted hover:bg-cream hover:text-ink",
         )}
-      >
-        <MoreHorizontal className="size-4" />
-      </button>
-      {open ? (
-        <div className="absolute right-0 top-11 z-20 w-48 overflow-hidden rounded-2xl border border-line bg-surface py-1 shadow-float">
-          <MenuItem icon={<Flag className="size-4" />} onClick={() => { setOpen(false); setDialog("report"); }}>
-            Report {targetType === "message" ? "message" : name}
-          </MenuItem>
-          <MenuItem danger icon={<Ban className="size-4" />} onClick={() => { setOpen(false); setDialog("block"); }}>
-            Block {name}
-          </MenuItem>
-        </div>
-      ) : null}
-      <ReportDialogLocal
+        items={[
+          { key: "report", label: `Report ${targetType === "message" ? "message" : name}`, icon: <Flag />, onSelect: () => setDialog("report") },
+          { key: "block", label: `Block ${name}`, icon: <Ban />, danger: true, onSelect: () => setDialog("block") },
+        ]}
+      />
+      <Dialog
         open={dialog === "report"}
         onClose={() => setDialog(null)}
-        userId={userId}
-        name={name}
-        targetType={targetType}
-        targetId={targetId}
-        onAlsoBlocked={onBlocked}
-      />
+        title={`Report ${targetType === "message" ? "this message" : name}`}
+        description="Reports are confidential. If someone is in danger, contact local emergency services."
+      >
+        {/* Mounted only while open, so a cancelled report never comes back half filled in. */}
+        {dialog === "report" ? (
+          <ReportForm onClose={() => setDialog(null)} userId={userId} name={name} targetType={targetType} targetId={targetId} onAlsoBlocked={onBlocked} />
+        ) : null}
+      </Dialog>
       <BlockDialog open={dialog === "block"} onClose={() => setDialog(null)} userId={userId} name={name} onBlocked={onBlocked} />
     </div>
-  );
-}
-
-function MenuItem({ icon, children, onClick, danger }: { icon: React.ReactNode; children: React.ReactNode; onClick: () => void; danger?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-[13.5px] hover:bg-cream", danger ? "text-danger" : "text-ink")}
-    >
-      {icon}
-      <span className="truncate">{children}</span>
-    </button>
   );
 }
 
@@ -106,41 +76,25 @@ async function block(userId: string) {
 
 function BlockDialog({ open, onClose, userId, name, onBlocked }: { open: boolean; onClose: () => void; userId: string; name: string; onBlocked?: () => void }) {
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       onClose={onClose}
       title={`Block ${name}?`}
       description="You won’t see each other anywhere — in The Room, on profiles, in Explore or in messages. Any match ends. They aren’t told."
-    >
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          variant="danger"
-          loading={busy}
-          onClick={async () => {
-            setBusy(true);
-            const r = await block(userId);
-            setBusy(false);
-            if (r.ok) {
-              toast(`${name} is blocked`);
-              onClose();
-              onBlocked?.();
-            } else toast(r.error.message, "error");
-          }}
-        >
-          Block
-        </Button>
-      </div>
-    </Dialog>
+      confirmLabel="Block"
+      onConfirm={async () => {
+        const r = await block(userId);
+        if (!r.ok) return toast(r.error.message, "error");
+        toast(`${name} is blocked`);
+        onClose();
+        onBlocked?.();
+      }}
+    />
   );
 }
 
-function ReportDialogLocal({
-  open,
+function ReportForm({
   onClose,
   userId,
   name,
@@ -148,7 +102,6 @@ function ReportDialogLocal({
   targetId,
   onAlsoBlocked,
 }: {
-  open: boolean;
   onClose: () => void;
   userId: string;
   name: string;
@@ -157,6 +110,7 @@ function ReportDialogLocal({
   onAlsoBlocked?: () => void;
 }) {
   const toast = useToast();
+  const id = useId();
   const [reason, setReason] = useState<(typeof REASONS)[number]["value"] | "">("");
   const [details, setDetails] = useState("");
   const [alsoBlock, setAlsoBlock] = useState(true);
@@ -179,29 +133,30 @@ function ReportDialogLocal({
       toast(r.error.message, "error");
       return;
     }
-    toast("Thanks — our moderators will review this.");
-    setReason("");
-    setDetails("");
+    if (alsoBlock && !blocked) toast(`Report sent, but we couldn’t block ${name}. Please try blocking again.`, "error");
+    else toast("Thanks — our moderators will review this.");
     onClose();
     if (blocked) onAlsoBlocked?.();
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Report ${targetType === "message" ? "this message" : name}`} description="Reports are confidential. If someone is in danger, contact local emergency services.">
-      <div className="space-y-2">
+    <>
+      <fieldset className="space-y-2">
+        <legend className="sr-only">Reason</legend>
         {REASONS.map((r) => (
           <label key={r.value} className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 text-[13.5px] hover:bg-cream has-[:checked]:border-primary has-[:checked]:bg-accent/50">
-            <input type="radio" name="reason" value={r.value} checked={reason === r.value} onChange={() => setReason(r.value)} className="accent-[#355b45]" />
+            <input type="radio" name={`${id}-reason`} value={r.value} checked={reason === r.value} onChange={() => setReason(r.value)} className="size-4 shrink-0 accent-[#355b45]" />
             {r.label}
           </label>
         ))}
-      </div>
+      </fieldset>
       <div className="mt-4 space-y-1.5">
-        <Label htmlFor="rdetails">Details (optional)</Label>
-        <Textarea id="rdetails" rows={3} maxLength={1000} className="py-2.5" value={details} onChange={(e) => setDetails(e.target.value)} />
+        <Label htmlFor={`${id}-details`}>Details (optional)</Label>
+        <Textarea id={`${id}-details`} rows={3} maxLength={1000} className="py-2.5" value={details} onChange={(e) => setDetails(e.target.value)} />
+        <p className="text-right text-[11.5px] text-faint">{details.length}/1000</p>
       </div>
-      <label className="mt-3 flex items-center gap-2 text-[13.5px] text-ink-soft">
-        <input type="checkbox" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} className="accent-[#355b45]" />
+      <label className="mt-1 flex cursor-pointer items-center gap-2 py-1.5 text-[13.5px] text-ink-soft">
+        <input type="checkbox" checked={alsoBlock} onChange={(e) => setAlsoBlock(e.target.checked)} className="size-4 shrink-0 accent-[#355b45]" />
         Also block {name}
       </label>
       <div className="mt-5 flex justify-end gap-2">
@@ -212,6 +167,6 @@ function ReportDialogLocal({
           Send report
         </Button>
       </div>
-    </Dialog>
+    </>
   );
 }

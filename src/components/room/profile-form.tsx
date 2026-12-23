@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
-import { Camera, Check, Plus, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Camera, Check, Loader2, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
@@ -12,6 +12,9 @@ import { cn } from "@/lib/utils";
 import type { RoomStateResult } from "./room-shell";
 import { CONNECTION_TYPES, GENDERS, type ConnectionType, type Gender } from "./types";
 
+const MAX_INTERESTS = 6;
+const MAX_FAVORITES = 6;
+const MAX_HOBBIES = 8;
 const CITY_RE = /^[\p{L}\p{M} .,'’-]*$/u;
 
 export function ProfileForm({
@@ -41,99 +44,152 @@ export function ProfileForm({
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showErrors, setShowErrors] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const hobbyRef = useRef<HTMLInputElement>(null);
+  const id = useId();
 
+  const input = {
+    displayName: displayName.trim(),
+    photoMediaId: photo.id,
+    intro: intro.trim(),
+    interests,
+    hobbies,
+    connectionTypes: types,
+    gender,
+    interestedIn: types.includes("dating") ? interestedIn : [],
+    city: city.trim() || null,
+    favoriteBookmarkIds: favorites,
+  };
+  const snapshot = JSON.stringify(input);
+  const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
+  const dirty = snapshot !== savedSnapshot || Boolean(hobbyDraft.trim());
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const nameError = displayName.trim() ? null : "Enter a name for The Room.";
+  const typesError = types.length ? null : "Pick at least one.";
   const cityError = city && !CITY_RE.test(city) ? "City name only — no street addresses, postcodes or coordinates." : null;
+
+  const invalid = Boolean(nameError || typesError || cityError);
+  const message = showErrors && invalid ? "Check the highlighted fields and try again." : error;
 
   function toggle<T>(list: T[], v: T, max: number) {
     return list.includes(v) ? list.filter((x) => x !== v) : list.length >= max ? list : [...list, v];
   }
 
-  function addHobby() {
-    const h = hobbyDraft.trim().toLowerCase().slice(0, 30);
-    if (h && !hobbies.includes(h) && hobbies.length < 8) setHobbies([...hobbies, h]);
+  function withHobbies(text: string) {
+    const added = text.split(",").map((h) => h.trim().toLowerCase().slice(0, 30)).filter(Boolean);
+    return [...new Set([...hobbies, ...added])].slice(0, MAX_HOBBIES);
+  }
+  function addHobby(text = hobbyDraft) {
+    if (text.trim()) setHobbies(withHobbies(text));
     setHobbyDraft("");
   }
   function onHobbyKey(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      addHobby();
-    }
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    addHobby();
   }
 
   async function onFile(file: File | undefined) {
     if (!file) return;
     setUploading(true);
-    const form = new FormData();
-    form.set("kind", "room_photo");
-    form.set("file", file);
-    const r = await uploadFile<{ id: string; url: string }>("/api/media", form);
+    const body = new FormData();
+    body.set("kind", "room_photo");
+    body.set("file", file);
+    const r = await uploadFile<{ id: string; url: string }>("/api/media", body);
     setUploading(false);
     if (r.ok) setPhoto({ id: r.id, url: r.url });
     else toast(r.error.message, "error");
   }
 
   async function save() {
-    setBusy(true);
     setError(null);
-    const r = await requestJson("PUT", "/api/room/profile", {
-      displayName: displayName.trim(),
-      photoMediaId: photo.id,
-      intro: intro.trim(),
-      interests,
-      hobbies,
-      connectionTypes: types,
-      gender,
-      interestedIn: types.includes("dating") ? interestedIn : [],
-      city: city.trim() || null,
-      favoriteBookmarkIds: favorites,
-    });
+    if (invalid) {
+      setShowErrors(true);
+      const first = nameError ? "name" : typesError ? "types" : "city";
+      form.current?.querySelector<HTMLElement>(`[data-field="${first}"]`)?.focus();
+      return;
+    }
+    // Tapping Save on a phone doesn’t always blur the hobby box, so include what is typed there.
+    const sent = { ...input, hobbies: withHobbies(hobbyDraft) };
+    addHobby();
+    setBusy(true);
+    const r = await requestJson("PUT", "/api/room/profile", sent);
     setBusy(false);
-    if (r.ok) {
-      toast("Room profile saved");
-      onSaved();
-    } else setError(r.error.code === "invalid_request" && r.error.message.startsWith("Some fields") ? "Check the highlighted fields and try again." : r.error.message);
+    if (!r.ok) return setError(r.error.message);
+    setSavedSnapshot(JSON.stringify(sent));
+    setShowErrors(false);
+    toast("Room profile saved");
+    onSaved();
   }
 
-  const canSave = displayName.trim().length > 0 && types.length > 0 && !cityError && !uploading;
-
   return (
-    <div className="space-y-7">
+    <div ref={form} className="space-y-7">
       <div className="flex flex-col gap-5 sm:flex-row">
         <div className="shrink-0">
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+            aria-busy={uploading || undefined}
             className="group relative grid h-40 w-32 place-items-center overflow-hidden rounded-2xl border border-dashed border-line-strong bg-cream text-muted hover:border-sage"
-            aria-label="Upload Room photo"
           >
             {photo.url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={photo.url} alt="" className="size-full object-cover" />
+              <img src={photo.url} alt="" className="absolute inset-0 size-full object-cover" />
+            ) : null}
+            {photo.url ? (
+              <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-ink/75 px-2 py-1.5 text-[12px] text-[#fbfaf5]">
+                {uploading ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Camera className="size-3.5" aria-hidden />}
+                {uploading ? "Uploading…" : "Change photo"}
+              </span>
             ) : (
               <span className="flex flex-col items-center gap-1.5 text-[12px]">
-                <Camera className="size-5" />
+                {uploading ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Camera className="size-5" aria-hidden />}
                 {uploading ? "Uploading…" : "Add photo"}
               </span>
             )}
           </button>
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic" className="hidden" onChange={(e) => onFile(e.target.files?.[0])} />
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic" className="hidden" onChange={(e) => {
+              const file = e.target.files?.[0];
+              // Cleared so choosing the same file again (after a failure or removal) still counts as a change.
+              e.target.value = "";
+              onFile(file);
+            }} />
           {photo.id ? (
-            <button type="button" className="mt-1.5 text-[12px] text-muted hover:text-ink" onClick={() => setPhoto({ id: null, url: null })}>
+            <button type="button" disabled={uploading} className="mt-1 block py-1.5 text-[12px] text-muted hover:text-ink disabled:opacity-50" onClick={() => setPhoto({ id: null, url: null })}>
               Remove photo
             </button>
           ) : null}
-          <p className="mt-1.5 max-w-32 text-[11px] leading-snug text-faint">Location data is stripped from photos.</p>
+          <p className="mt-1.5 max-w-32 text-[11px] leading-snug text-faint">Up to 6 MB. Location data is stripped from photos.</p>
         </div>
         <div className="flex-1 space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="rname">Room name</Label>
-            <Input id="rname" maxLength={40} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+            <Label htmlFor={`${id}-name`}>Room name</Label>
+            <Input
+              id={`${id}-name`}
+              data-field="name"
+              className="aria-invalid:border-danger"
+              maxLength={40}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              aria-invalid={showErrors && Boolean(nameError)}
+              aria-describedby={showErrors && nameError ? `${id}-name-error` : undefined}
+            />
+            {showErrors && nameError ? <FieldError id={`${id}-name-error`}>{nameError}</FieldError> : null}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="intro">Intro</Label>
+            <Label htmlFor={`${id}-intro`}>Intro</Label>
             <Textarea
-              id="intro"
+              id={`${id}-intro`}
               rows={3}
               maxLength={500}
               className="py-2.5"
@@ -146,19 +202,20 @@ export function ProfileForm({
         </div>
       </div>
 
-      <Field label="Looking for" hint="Pick at least one. You’ll only see people who share a goal.">
+      <Field label="Looking for" hint="Pick at least one. You’ll only see people who share a goal." error={showErrors ? typesError : null}>
         <div className="grid gap-2 sm:grid-cols-3">
-          {CONNECTION_TYPES.map((t) => {
+          {CONNECTION_TYPES.map((t, i) => {
             const on = types.includes(t.value);
             return (
               <button
                 key={t.value}
                 type="button"
+                data-field={i === 0 ? "types" : undefined}
                 aria-pressed={on}
                 onClick={() => setTypes(toggle(types, t.value, 3))}
                 className={cn(
                   "rounded-2xl border p-3 text-left transition",
-                  on ? "border-primary bg-accent/60" : "border-line bg-surface hover:border-line-strong",
+                  on ? "border-primary bg-accent/60" : showErrors && typesError ? "border-danger bg-surface" : "border-line bg-surface hover:border-line-strong",
                 )}
               >
                 <span className="flex items-center justify-between text-[14px] font-medium text-ink">
@@ -187,7 +244,7 @@ export function ProfileForm({
         </div>
       ) : null}
 
-      <Field label="Interests" hint="Up to 6 categories.">
+      <Field label="Interests" hint={`Up to ${MAX_INTERESTS} categories (${interests.length}/${MAX_INTERESTS}).`}>
         <div className="flex flex-wrap gap-1.5">
           {FEED_CATEGORIES.map((c) => {
             const on = interests.includes(c.key);
@@ -196,9 +253,10 @@ export function ProfileForm({
                 key={c.key}
                 type="button"
                 aria-pressed={on}
-                onClick={() => setInterests(toggle(interests, c.key, 6))}
+                disabled={!on && interests.length >= MAX_INTERESTS}
+                onClick={() => setInterests(toggle(interests, c.key, MAX_INTERESTS))}
                 className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition",
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition disabled:opacity-50",
                   on ? "border-primary bg-primary text-[#fbfaf5]" : "border-line bg-surface text-ink-soft hover:border-line-strong",
                 )}
               >
@@ -210,43 +268,72 @@ export function ProfileForm({
         </div>
       </Field>
 
-      <Field label="Hobbies" hint="Up to 8. Press Enter to add.">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface p-2">
+      <Field label="Hobbies" htmlFor={`${id}-hobby`} hint={`Up to ${MAX_HOBBIES} (${hobbies.length}/${MAX_HOBBIES}). Press Enter or comma to add.`}>
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface p-2 focus-within:border-sage focus-within:ring-4 focus-within:ring-accent/70">
           {hobbies.map((h) => (
-            <span key={h} className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-1 text-[12.5px] text-ink-soft">
-              {h}
-              <button type="button" aria-label={`Remove ${h}`} onClick={() => setHobbies(hobbies.filter((x) => x !== h))}>
+            <span key={h} className="inline-flex min-w-0 items-center gap-1 rounded-full bg-cream px-2.5 py-1 text-[12.5px] text-ink-soft">
+              <span className="min-w-0 break-words">{h}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${h}`}
+                className="-my-1.5 -mr-2 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:text-ink"
+                onClick={(e) => {
+                  setHobbies(hobbies.filter((x) => x !== h));
+                  // Keyboard only: focusing the box after a tap would open the on-screen keyboard.
+                  if (e.detail === 0) hobbyRef.current?.focus();
+                }}
+              >
                 <X className="size-3" />
               </button>
             </span>
           ))}
-          {hobbies.length < 8 ? (
-            <span className="flex flex-1 items-center gap-1">
-              <input
-                value={hobbyDraft}
-                onChange={(e) => setHobbyDraft(e.target.value)}
-                onKeyDown={onHobbyKey}
-                onBlur={addHobby}
-                maxLength={30}
-                placeholder="climbing, film photography…"
-                className="h-7 min-w-32 flex-1 bg-transparent px-1 text-[13.5px] outline-none placeholder:text-faint"
-              />
-              {hobbyDraft ? (
-                <button type="button" onClick={addHobby} aria-label="Add hobby" className="text-muted hover:text-ink">
-                  <Plus className="size-4" />
-                </button>
-              ) : null}
-            </span>
-          ) : null}
+          <span className="flex flex-1 items-center gap-1">
+            <input
+              ref={hobbyRef}
+              id={`${id}-hobby`}
+              aria-describedby={`${id}-hobby-hint`}
+              value={hobbyDraft}
+              readOnly={hobbies.length >= MAX_HOBBIES}
+              onChange={(e) => (e.target.value.includes(",") ? addHobby(e.target.value) : setHobbyDraft(e.target.value))}
+              onKeyDown={onHobbyKey}
+              onBlur={() => addHobby()}
+              maxLength={30}
+              enterKeyHint="done"
+              autoComplete="off"
+              placeholder={hobbies.length >= MAX_HOBBIES ? "That’s all 8" : "climbing, film photography…"}
+              className="h-8 min-w-32 flex-1 bg-transparent px-1 text-[13.5px] outline-none placeholder:text-faint"
+            />
+            {hobbyDraft ? (
+              <button
+                type="button"
+                // Keeps focus in the box, so several hobbies can be added in a row.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => addHobby()}
+                aria-label="Add hobby"
+                className="grid size-8 place-items-center rounded-full text-muted hover:text-ink"
+              >
+                <Plus className="size-4" />
+              </button>
+            ) : null}
+          </span>
         </div>
       </Field>
 
-      <Field label="City (optional)" hint="City name only. We never ask for or store your precise location.">
-        <Input value={city} maxLength={60} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Lisbon" className="max-w-xs" aria-invalid={Boolean(cityError)} />
-        {cityError ? <p className="mt-1.5 text-[12px] text-danger">{cityError}</p> : null}
+      <Field label="City (optional)" htmlFor={`${id}-city`} hint="City name only. We never ask for or store your precise location." error={cityError}>
+        <Input
+          id={`${id}-city`}
+          data-field="city"
+          value={city}
+          maxLength={60}
+          onChange={(e) => setCity(e.target.value)}
+          placeholder="e.g. Lisbon"
+          className="max-w-xs aria-invalid:border-danger"
+          aria-invalid={Boolean(cityError)}
+          aria-describedby={cityError ? `${id}-city-hint ${id}-city-error` : `${id}-city-hint`}
+        />
       </Field>
 
-      <Field label="Favorite saves" hint="Up to 6, chosen from your public collections only.">
+      <Field label="Favourite saves" hint={`Up to ${MAX_FAVORITES} (${favorites.length}/${MAX_FAVORITES}), chosen from your public collections only.`}>
         {state.publicSaves.length ? (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
             {state.publicSaves.map((s) => {
@@ -257,13 +344,17 @@ export function ProfileForm({
                   type="button"
                   aria-pressed={on}
                   title={s.title ?? undefined}
-                  onClick={() => setFavorites(toggle(favorites, s.bookmarkId, 6))}
+                  disabled={!on && favorites.length >= MAX_FAVORITES}
+                  onClick={() => setFavorites(toggle(favorites, s.bookmarkId, MAX_FAVORITES))}
                   className={cn(
-                    "group relative aspect-[4/5] overflow-hidden rounded-xl border-2 transition",
-                    on ? "border-primary" : "border-transparent opacity-80 hover:opacity-100",
+                    "group relative aspect-[4/5] overflow-hidden rounded-xl border-2 bg-cream transition disabled:opacity-50",
+                    on ? "border-primary" : "border-transparent",
                   )}
                 >
                   <ReelThumb reel={s} />
+                  <span className="absolute inset-x-0 bottom-0 truncate bg-ink/75 px-1.5 py-1 text-left text-[10.5px] text-[#fbfaf5]">
+                    {s.title ?? s.creatorName ?? "Untitled save"}
+                  </span>
                   {on ? (
                     <span className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-primary text-[#fbfaf5]">
                       <Check className="size-3" />
@@ -280,20 +371,44 @@ export function ProfileForm({
         )}
       </Field>
 
-      {error ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-[13px] text-danger">{error}</p> : null}
-      <Button onClick={save} loading={busy} disabled={!canSave}>
+      {message ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-[13px] text-danger">{message}</p> : null}
+      <Button onClick={save} loading={busy} disabled={uploading}>
         {submitLabel}
       </Button>
     </div>
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function FieldError({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <div>
-      <p className="text-[13.5px] font-medium text-ink">{label}</p>
-      {hint ? <p className="mb-2 mt-0.5 text-[12.5px] text-muted">{hint}</p> : <div className="mb-2" />}
+    <p id={id} className="mt-1.5 text-[12px] text-danger">
       {children}
+    </p>
+  );
+}
+
+/** Pass htmlFor when it holds one input; otherwise it is a named group. The input points at `${htmlFor}-hint` / `-error`. */
+function Field({ label, hint, error, htmlFor, children }: { label: string; hint: string; error?: string | null; htmlFor?: string; children: ReactNode }) {
+  const ownId = useId();
+  const id = htmlFor ?? ownId;
+  const group = htmlFor ? {} : { role: "group", "aria-labelledby": `${id}-label`, "aria-describedby": error ? `${id}-hint ${id}-error` : `${id}-hint` };
+  const labelClass = "block text-[13.5px] font-medium text-ink";
+  return (
+    <div {...group}>
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className={labelClass}>
+          {label}
+        </label>
+      ) : (
+        <p id={`${id}-label`} className={labelClass}>
+          {label}
+        </p>
+      )}
+      <p id={`${id}-hint`} className="mb-2 mt-0.5 text-[12.5px] text-muted">
+        {hint}
+      </p>
+      {children}
+      {error ? <FieldError id={`${id}-error`}>{error}</FieldError> : null}
     </div>
   );
 }

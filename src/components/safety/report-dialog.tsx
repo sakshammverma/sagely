@@ -1,22 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/interactive";
 import { Textarea } from "@/components/ui/primitives";
 import { postJson } from "@/lib/api";
+import { ROOM_ENABLED } from "@/lib/flags";
 import { cn } from "@/lib/utils";
 
 export type ReportTargetType = "profile" | "collection" | "bookmark" | "recap" | "room_profile" | "message";
 export type ReportReason = "spam" | "harassment" | "inappropriate" | "impersonation" | "underage" | "other";
+
+const MAX_DETAILS = 1000;
 
 const REASONS: { value: ReportReason; label: string; hint: string }[] = [
   { value: "harassment", label: "Harassment or bullying", hint: "Threats, insults, unwanted contact" },
   { value: "inappropriate", label: "Inappropriate content", hint: "Sexual, violent or hateful content" },
   { value: "spam", label: "Spam or scam", hint: "Fake engagement, scams, misleading links" },
   { value: "impersonation", label: "Impersonation", hint: "Pretending to be someone else" },
-  { value: "underage", label: "May be under 18", hint: "Especially important in The Room" },
+  { value: "underage", label: "May be under 18", hint: ROOM_ENABLED ? "Especially important in The Room" : "They look or say they’re younger than 18" },
   { value: "other", label: "Something else", hint: "Tell us below" },
 ];
 
@@ -44,16 +47,16 @@ export function ReportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const uid = useId();
 
   function close() {
     onClose();
-    // Reset after the close animation.
-    setTimeout(() => {
-      setReason(null);
-      setDetails("");
-      setError(null);
-      setDone(false);
-    }, 200);
+    setError(null);
+    // Closing before sending keeps the draft: Escape is easy to hit by accident.
+    if (!done) return;
+    setReason(null);
+    setDetails("");
+    setDone(false);
   }
 
   async function submit() {
@@ -89,14 +92,14 @@ export function ReportDialog({
     >
       {done ? (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-2xl bg-accent/60 p-4 text-[14px] text-primary-deep">
+          <div role="status" className="flex items-start gap-3 rounded-2xl bg-accent/60 p-4 text-[14px] text-primary-deep">
             <CheckCircle2 className="mt-0.5 size-5 shrink-0" />
             <p>
               We’ve received your report and will review it. If you don’t want to see this person, you can also block
               them — they won’t be notified.
             </p>
           </div>
-          <Button className="w-full" onClick={close}>
+          <Button autoFocus className="w-full" onClick={close}>
             Done
           </Button>
         </div>
@@ -114,7 +117,7 @@ export function ReportDialog({
               >
                 <input
                   type="radio"
-                  name="report-reason"
+                  name={`${uid}-reason`}
                   value={r.value}
                   checked={reason === r.value}
                   onChange={() => setReason(r.value)}
@@ -128,17 +131,22 @@ export function ReportDialog({
             ))}
           </fieldset>
           <div>
-            <label htmlFor="report-details" className="mb-1.5 block text-[13px] font-medium text-ink-soft">
+            <label htmlFor={`${uid}-details`} className="mb-1.5 block text-[13px] font-medium text-ink-soft">
               Details <span className="font-normal text-faint">(optional)</span>
             </label>
             <Textarea
-              id="report-details"
+              id={`${uid}-details`}
               rows={3}
-              maxLength={1000}
+              maxLength={MAX_DETAILS}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
               placeholder="Anything that helps us understand what happened"
             />
+            {details.length > MAX_DETAILS - 200 ? (
+              <p className="mt-1 text-right text-[12px] tabular-nums text-muted">
+                {details.length} / {MAX_DETAILS} characters
+              </p>
+            ) : null}
           </div>
           {error ? (
             <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-[13px] text-danger">

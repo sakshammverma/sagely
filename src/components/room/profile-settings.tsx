@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pause, Play, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,26 +15,32 @@ export function ProfileSettings({ state, reload }: { state: RoomStateResult; rel
   const toast = useToast();
   const router = useRouter();
   const p = state.profile!;
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"active" | "delete" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [typed, setTyped] = useState("");
+  const confirmId = useId();
+
+  function closeDelete() {
+    setConfirmDelete(false);
+    setTyped("");
+  }
 
   async function toggleActive() {
-    setBusy(true);
+    setBusy("active");
     const r = await requestJson("PATCH", "/api/room/profile", { active: !p.active });
-    setBusy(false);
+    setBusy(null);
     if (!r.ok) return toast(r.error.message, "error");
     toast(p.active ? "Room profile paused" : "Welcome back — you’re visible again");
     reload();
   }
 
   async function del() {
-    setBusy(true);
+    setBusy("delete");
     const r = await requestJson("DELETE", "/api/room/profile");
-    setBusy(false);
+    setBusy(null);
     if (!r.ok) return toast(r.error.message, "error");
     toast("Your Room data has been deleted");
-    setConfirmDelete(false);
+    closeDelete();
     router.push("/app/room");
     reload();
   }
@@ -62,7 +68,7 @@ export function ProfileSettings({ state, reload }: { state: RoomStateResult; rel
             description={p.active ? "Pause to hide from discovery. Matches and chats keep working." : "Nobody can discover you while paused."}
           />
           <div className="px-5 pb-5 pt-4 sm:px-6">
-            <Button variant="secondary" loading={busy} onClick={toggleActive} leading={p.active ? <Pause className="size-4" /> : <Play className="size-4" />}>
+            <Button variant="secondary" loading={busy === "active"} onClick={toggleActive} leading={p.active ? <Pause className="size-4" /> : <Play className="size-4" />}>
               {p.active ? "Pause my profile" : "Resume my profile"}
             </Button>
           </div>
@@ -79,19 +85,19 @@ export function ProfileSettings({ state, reload }: { state: RoomStateResult; rel
 
       <Dialog
         open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
+        onClose={closeDelete}
         title="Delete all Room data?"
         description="This permanently deletes your Room profile, photos, likes, matches and every message in your Room conversations — for both sides. It can’t be undone."
       >
-        <p className="mb-2 text-[13px] text-muted">
+        <label htmlFor={confirmId} className="mb-2 block text-[13px] text-muted">
           Type <strong className="text-ink">DELETE</strong> to confirm.
-        </p>
-        <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        </label>
+        <Input id={confirmId} autoCapitalize="characters" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         <div className="mt-5 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+          <Button variant="ghost" onClick={closeDelete}>
             Cancel
           </Button>
-          <Button variant="danger" loading={busy} disabled={typed !== "DELETE"} onClick={del}>
+          <Button variant="danger" loading={busy === "delete"} disabled={typed.trim() !== "DELETE"} onClick={del}>
             Delete everything
           </Button>
         </div>
