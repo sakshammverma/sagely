@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Heart, Inbox, LogIn, ShieldCheck, Sparkles, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
-import { LinkButton } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
 import { Badge, Skeleton } from "@/components/ui/primitives";
-import { getJson } from "@/lib/api";
+import { useToast } from "@/components/ui/toast";
+import { getJson, requestJson } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Onboarding } from "./onboarding";
 import type { RoomState } from "./types";
@@ -34,7 +36,20 @@ export function useRoomState() {
     return () => ctrl.abort();
   }, [tick]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { state, signedOut, error, reload };
+  const retry = useCallback(() => {
+    setError(null);
+    reload();
+  }, [reload]);
+  return { state, signedOut, error, reload, retry };
+}
+
+type Room = { state: RoomStateResult; reload: () => void };
+const RoomContext = createContext<Room | null>(null);
+
+/** Renders a Room page once RoomGate has let the member in, and nothing before that. */
+export function RoomReady({ children }: { children: (state: RoomStateResult, reload: () => void) => ReactNode }) {
+  const room = useContext(RoomContext);
+  return room ? children(room.state, room.reload) : null;
 }
 
 const TABS = [
@@ -46,71 +61,63 @@ const TABS = [
 
 /**
  * Wraps every Room page: requires sign-in, runs onboarding (consent → age
- * verification → profile) and only then renders the page.
+ * verification → profile) and only then lets RoomReady render the page. It sits
+ * in the layout so switching tabs keeps the state and the tab bar in place.
  */
-export function RoomGate({ children }: { children: (state: RoomStateResult, reload: () => void) => ReactNode }) {
-  const { state, signedOut, error, reload } = useRoomState();
+export function RoomGate({ children }: { children: ReactNode }) {
+  const { state, signedOut, error, reload, retry } = useRoomState();
   const pathname = usePathname();
-
-  if (signedOut) {
-    return (
-      <>
-        <RoomHeader />
+  const ready = state && !signedOut && !state.suspended && state.status === "ready" ? state : null;
+  return (
+    <>
+      <RoomHeader verified={Boolean(ready)} />
+      {signedOut ? (
         <SignInCard next={pathname || "/app/room"} />
-      </>
-    );
-  }
-  if (error) {
-    return (
-      <>
-        <RoomHeader />
-        <p className="rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-[14px] text-danger">{error}</p>
-      </>
-    );
-  }
-  if (!state) {
-    return (
-      <>
-        <RoomHeader />
-        <div className="space-y-4">
-          <Skeleton className="h-10 w-96 max-w-full rounded-xl" />
-          <Skeleton className="h-[420px] rounded-3xl" />
-        </div>
-      </>
-    );
-  }
-  if (state.suspended) {
-    return (
-      <>
-        <RoomHeader />
+      ) : !state ? (
+        error ? (
+          <LoadError title="Couldn’t load The Room" message={error} onRetry={retry} />
+        ) : (
+          <div className="space-y-4">
+            <Skeleton className="h-10 w-96 max-w-full rounded-xl" />
+            <Skeleton className="h-[420px] rounded-3xl" />
+          </div>
+        )
+      ) : state.suspended ? (
         <p className="rounded-2xl border border-line bg-surface px-5 py-4 text-[14px] text-ink-soft">
           Your account is suspended, so The Room isn’t available.
         </p>
-      </>
-    );
-  }
-  if (state.status !== "ready") {
-    return (
-      <>
-        <RoomHeader />
-        <Onboarding state={state} onDone={reload} />
-      </>
-    );
+      ) : (
+        <>
+          {ready ? <RoomTabs pathname={pathname ?? ""} /> : null}
+          {/* A failed refresh must not replace the page (and any unsaved edits on it). */}
+          {error ? <LoadError className="mb-5" title="Couldn’t refresh The Room" message={error} onRetry={retry} /> : null}
+          {!ready ? <Onboarding state={state} onDone={reload} /> : !ready.profile?.active ? <PausedBanner onResumed={reload} /> : null}
+        </>
+      )}
+      {/* Always rendered: Next can’t check a page segment that its layout leaves out. */}
+      <RoomContext value={ready && { state: ready, reload }}>{children}</RoomContext>
+    </>
+  );
+}
+
+function PausedBanner({ onResumed }: { onResumed: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function resume() {
+    setBusy(true);
+    const r = await requestJson("PATCH", "/api/room/profile", { active: true });
+    setBusy(false);
+    if (!r.ok) return toast(r.error.message, "error");
+    toast("Welcome back — you’re visible again");
+    onResumed();
   }
   return (
-    <>
-      <RoomHeader verified />
-      <RoomTabs pathname={pathname ?? ""} />
-      {!state.profile?.active ? (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warn/30 bg-warn-soft px-4 py-3 text-[13.5px] text-ink-soft">
-          Your Room profile is paused — nobody can discover you, and you can’t browse. Matches and chats still work.
-          <LinkButton href="/app/room/profile" size="sm" variant="secondary">
-            Resume
-          </LinkButton>
-        </div>
-      ) : null}
-      {children(state, reload)}
-    </>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warn/30 bg-warn-soft px-4 py-3 text-[13.5px] text-ink-soft">
+      Your Room profile is paused — nobody can discover you, and you can’t browse. Matches and chats still work.
+      <Button size="sm" variant="secondary" loading={busy} onClick={resume}>
+        Resume
+      </Button>
+    </div>
   );
 }
 
@@ -134,8 +141,17 @@ function RoomHeader({ verified }: { verified?: boolean }) {
 }
 
 function RoomTabs({ pathname }: { pathname: string }) {
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = nav.current;
+    const tab = el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!el || !tab) return;
+    const n = el.getBoundingClientRect();
+    const t = tab.getBoundingClientRect();
+    el.scrollLeft += t.left - n.left - (n.width - t.width) / 2;
+  }, [pathname]);
   return (
-    <nav className="thin-scroll -mx-1 mb-6 flex gap-1 overflow-x-auto px-1 pb-1" aria-label="The Room">
+    <nav ref={nav} className="thin-scroll -mx-1 -mt-1 mb-6 flex gap-1 overflow-x-auto px-1 pb-1 pt-1" aria-label="The Room">
       {TABS.map((t) => {
         const active = t.href === "/app/room" ? pathname === "/app/room" : pathname.startsWith(t.href);
         const Icon = t.icon;
