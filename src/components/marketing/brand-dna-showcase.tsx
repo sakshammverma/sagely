@@ -37,7 +37,7 @@ export function BrandDnaShowcase() {
             eyebrow="Brand DNA"
             title={
               <>
-                It should sound like <span className="italic text-primary">you wrote it.</span>
+                It should sound like <span className="italic text-wine">you wrote it.</span>
               </>
             }
             description="Sagely studies your past writing — your hooks, rhythm, vocabulary, how you use stories and emojis — and builds a writing identity that every future post follows."
@@ -70,10 +70,10 @@ export function BrandDnaShowcase() {
         </div>
 
         <Reveal delay={120} className="relative">
-          <div className="absolute right-4 top-4 z-10">
-            <ExampleTag />
-          </div>
           <div className="rounded-[28px] border border-line bg-surface p-6 shadow-float sm:p-8">
+            <div className="mb-4 flex sm:absolute sm:right-4 sm:top-4 sm:mb-0">
+              <ExampleTag />
+            </div>
             <div className="flex items-center gap-3">
               <span className="grid size-11 place-items-center rounded-2xl bg-primary text-[#dce6d8]">
                 <Fingerprint className="size-5" />

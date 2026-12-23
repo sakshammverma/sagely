@@ -7,18 +7,18 @@ import { PageHeader } from "@/components/app/page-header";
 import { useUpgrade } from "@/components/app/upgrade";
 import { Segmented } from "@/components/ui/interactive";
 import { Card, Eyebrow, Skeleton } from "@/components/ui/primitives";
-import { LinkButton, Button } from "@/components/ui/button";
+import { LinkButton } from "@/components/ui/button";
 import { canUse } from "@/lib/plans";
 import { useActiveProfile, useHydrated, useWorkspace, workspace } from "@/lib/store";
 import type { BrandProfile } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, uid } from "@/lib/utils";
 import { AnalyzeCallout, AnalyzeError, AnalyzingCard, useAnalyze } from "./analyze-panel";
 import { DnaDashboard } from "./dna-dashboard";
 import { DnaEditor } from "./dna-editor";
 import { ProfileSwitcher } from "./profile-switcher";
-import { ReviewDialog, type ReviewBatch } from "./review-dialog";
+import { ReviewDialog, type QueuedBatch, type ReviewBatch } from "./review-dialog";
 import { RulesCard } from "./rules-card";
-import { SamplesManager } from "./samples-manager";
+import { SAMPLES_ID, SamplesManager } from "./samples-manager";
 import { SampleSources } from "./sources";
 import { TestVoice } from "./test-voice";
 
@@ -26,6 +26,22 @@ export function BrandDnaWorkspace() {
   const hydrated = useHydrated();
   const ws = useWorkspace();
   const profile = useActiveProfile();
+  // Imports waiting for review. Held here with their profile, so one that finishes after you switch
+  // profile (or while another is open) still reaches the right place.
+  const [batches, setBatches] = useState<QueuedBatch[]>([]);
+  const queue = (profileId: string) => (batch: ReviewBatch) => {
+    if (workspace.get().brandProfiles.some((p) => p.id === profileId)) {
+      setBatches((q) => [...q, { id: uid("batch"), profileId, batch }]);
+    }
+  };
+
+  function closeReview() {
+    setBatches((q) => q.slice(1));
+    // The control that opened the review may be gone or disabled by now.
+    setTimeout(() => {
+      if (document.activeElement === document.body) document.getElementById(SAMPLES_ID)?.focus({ preventScroll: true });
+    });
+  }
 
   // Every workspace has at least one brand profile.
   useEffect(() => {
@@ -50,43 +66,40 @@ export function BrandDnaWorkspace() {
           </div>
         </div>
       ) : (
-        <ProfileView key={profile.id} profile={profile} />
+        <ProfileView key={profile.id} profile={profile} onReview={queue(profile.id)} />
       )}
+      <ReviewDialog queued={batches[0] ?? null} onClose={closeReview} />
     </>
   );
 }
 
 type Tab = "identity" | "test" | "samples";
 
-function ProfileView({ profile }: { profile: BrandProfile }) {
+function ProfileView({ profile, onReview }: { profile: BrandProfile; onReview: (b: ReviewBatch) => void }) {
   const ws = useWorkspace();
   const pro = canUse(ws.plan, "persistentDNA");
   const { open: openUpgrade } = useUpgrade();
-  const [batch, setBatch] = useState<ReviewBatch | null>(null);
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<Tab>("identity");
-  const analyze = useAnalyze(profile);
+  const analyze = useAnalyze(profile.id);
   const running = analyze.state.status === "running";
 
-  const analysisBlock = running ? (
-    <AnalyzingCard />
+  const analysisBlock = analyze.state.status === "running" ? (
+    <AnalyzingCard startedAt={analyze.state.startedAt} refine={analyze.state.refine} />
   ) : analyze.state.status === "error" ? (
-    <AnalyzeError message={analyze.state.error ?? ""} code={analyze.state.code} onRetry={analyze.run} />
+    <AnalyzeError message={analyze.state.error} code={analyze.state.code} onRetry={analyze.run} />
   ) : (
-    <AnalyzeCallout profile={profile} onAnalyze={analyze.run} busy={running} />
+    <AnalyzeCallout profile={profile} onAnalyze={analyze.run} />
   );
-
-  const review = <ReviewDialog batch={batch} profileId={profile.id} onClose={() => setBatch(null)} />;
 
   /* ── Onboarding (no DNA yet) ── */
   if (!profile.dna) {
     return (
       <div className="space-y-6">
         <OnboardingHero samples={profile.samples.length} />
-        {running ? null : <SampleSources profile={profile} onReview={setBatch} />}
+        {running ? null : <SampleSources profile={profile} onReview={onReview} />}
         {analysisBlock}
         {running ? null : <SamplesManager profile={profile} />}
-        {review}
       </div>
     );
   }
@@ -110,33 +123,31 @@ function ProfileView({ profile }: { profile: BrandProfile }) {
         <VoiceInGenerationChip pro={pro} />
       </div>
 
-      {tab === "identity" ? (
-        running ? null : (
-          <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
-            <DnaDashboard
-              profile={profile}
-              pro={pro}
-              onEdit={() => (pro ? setEditing(true) : openUpgrade("Editing your Brand DNA is part of Pro."))}
-            />
-            <div className="space-y-4 xl:sticky xl:top-6 xl:self-start">
-              <RulesCard profile={profile} />
-              <FeedbackLoopCard profile={profile} />
-            </div>
-          </div>
-        )
-      ) : null}
-
-      {tab === "test" ? <TestVoice profile={profile} /> : null}
-
-      {tab === "samples" ? (
-        <div className="space-y-5">
-          <SampleSources profile={profile} onReview={setBatch} compact />
-          <SamplesManager profile={profile} />
+      {/* Hidden rather than unmounted, so drafts, results and running imports survive a look at another section. */}
+      <div hidden={tab !== "identity"} className="grid gap-4 xl:grid-cols-[1fr_320px]">
+        <DnaDashboard
+          profile={profile}
+          pro={pro}
+          // Edits made now would be overwritten when the analysis finishes.
+          editDisabled={running}
+          onEdit={() => (pro ? setEditing(true) : openUpgrade("Editing your Brand DNA is part of Pro."))}
+        />
+        <div className="space-y-4 xl:sticky xl:top-6 xl:self-start">
+          <RulesCard profile={profile} />
+          <FeedbackLoopCard profile={profile} />
         </div>
-      ) : null}
+      </div>
+
+      <div hidden={tab !== "test"}>
+        <TestVoice profile={profile} />
+      </div>
+
+      <div hidden={tab !== "samples"} className="space-y-5">
+        <SampleSources profile={profile} onReview={onReview} compact />
+        <SamplesManager profile={profile} />
+      </div>
 
       <DnaEditor profile={profile} open={editing} onClose={() => setEditing(false)} />
-      {review}
     </div>
   );
 }
@@ -168,6 +179,7 @@ function OnboardingHero({ samples }: { samples: number }) {
             return (
               <li
                 key={s}
+                aria-current={current ? "step" : undefined}
                 className={cn(
                   "flex items-center gap-3 rounded-2xl border p-3.5 transition",
                   current ? "border-primary/30 bg-surface shadow-soft" : "border-line bg-surface/60",
@@ -226,7 +238,7 @@ function FeedbackLoopCard({ profile }: { profile: BrandProfile }) {
   const approved = profile.samples.filter((s) => s.source === "approved").length;
   return (
     <Card className="p-5 sm:p-6">
-      <h3 className="text-[14px] font-semibold text-ink">Gets sharper over time</h3>
+      <h2 className="text-[14px] font-semibold text-ink">Gets sharper over time</h2>
       <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
         Rate drafts in Create Post and approve the ones you publish. Each refinement folds that feedback back into your DNA.
       </p>
@@ -247,9 +259,9 @@ function FeedbackLoopCard({ profile }: { profile: BrandProfile }) {
           Create a post
         </LinkButton>
       ) : (
-        <Button variant="ghost" size="sm" className="mt-3 w-full" disabled>
+        <p className="mt-3 text-center text-[12.5px] text-muted">
           {mine.length} rating{mine.length === 1 ? "" : "s"} collected
-        </Button>
+        </p>
       )}
     </Card>
   );

@@ -1,18 +1,22 @@
 "use client";
 
-import { useRef, useState, type DragEvent } from "react";
+import { useId, useRef, useState, type DragEvent } from "react";
 import { ClipboardPaste, FileUp, Globe, Info, ShieldCheck, UploadCloud } from "lucide-react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Badge, Card, Input, Textarea } from "@/components/ui/primitives";
-import { Disclosure } from "@/components/ui/interactive";
+import { Disclosure, Segmented } from "@/components/ui/interactive";
 import { LinkedInIcon } from "@/components/ui/platform-icons";
 import { useToast } from "@/components/ui/toast";
 import { useCapabilities } from "@/lib/use-capabilities";
 import type { BrandProfile } from "@/lib/types";
 import { cn, formatRelative } from "@/lib/utils";
 import { ClientApiError, importFromFile, importFromUrl, splitPasted } from "./api";
+import { useDraft } from "./drafts";
 import type { ReviewBatch } from "./review-dialog";
 
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** Shorter snippets say too little about a voice, and the store ignores them. */
+const MIN_CHARS = 40;
 const ACCEPT = ".txt,.md,.csv,.pdf,.docx,text/plain,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export function SampleSources({
@@ -27,8 +31,8 @@ export function SampleSources({
   return (
     <div className={cn("grid gap-4", compact ? "lg:grid-cols-3" : "lg:grid-cols-3")}>
       <LinkedInCard profile={profile} onReview={onReview} />
-      <UploadCard onReview={onReview} />
-      <UrlCard onReview={onReview} />
+      <UploadCard profile={profile} onReview={onReview} />
+      <UrlCard profile={profile} onReview={onReview} />
     </div>
   );
 }
@@ -39,7 +43,7 @@ function MethodHeader({ n, icon, title, description }: { n: number; icon: React.
       <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-primary">{icon}</div>
       <div className="min-w-0">
         <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-faint">Method {n}</p>
-        <h3 className="text-[15px] font-semibold text-ink">{title}</h3>
+        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">{description}</p>
       </div>
     </div>
@@ -50,15 +54,21 @@ function MethodHeader({ n, icon, title, description }: { n: number; icon: React.
 
 function useFileImport(onReview: (b: ReviewBatch) => void) {
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const toast = useToast();
 
   async function run(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || running.current) return;
+    running.current = true;
     setBusy(true);
     const items: ReviewBatch["items"] = [];
     const errors: string[] = [];
     const notes: string[] = [];
     for (const file of files.slice(0, 10)) {
+      if (file.size > MAX_FILE_BYTES) {
+        errors.push(`${file.name}: That file is larger than 5 MB. Split it up and try again.`);
+        continue;
+      }
       try {
         const res = await importFromFile(file);
         items.push(...res.samples);
@@ -68,9 +78,12 @@ function useFileImport(onReview: (b: ReviewBatch) => void) {
       }
     }
     if (files.length > 10) errors.push("Only the first 10 files were imported. Upload the rest in another batch.");
+    if (items.length > 100) errors.push(`We found ${items.length} posts and kept the first 100. Upload a smaller file to choose from the rest.`);
+    running.current = false;
     setBusy(false);
     if (!items.length) {
-      toast(errors[0] ?? "No posts found in those files", "error");
+      const more = errors.length - 1;
+      toast((errors[0] ?? "No posts found in those files") + (more > 0 ? ` (and ${more} more problem${more === 1 ? "" : "s"})` : ""), "error");
       return;
     }
     onReview({ source: "upload", items: items.slice(0, 100), errors, note: notes.join(" ") || undefined });
@@ -84,6 +97,7 @@ function useFileImport(onReview: (b: ReviewBatch) => void) {
 function LinkedInCard({ profile, onReview }: { profile: BrandProfile; onReview: (b: ReviewBatch) => void }) {
   const caps = useCapabilities();
   const csvRef = useRef<HTMLInputElement>(null);
+  const [brokenPicture, setBrokenPicture] = useState<string | null>(null);
   const { busy, run } = useFileImport((b) => onReview({ ...b, source: "linkedin" }));
 
   return (
@@ -98,11 +112,17 @@ function LinkedInCard({ profile, onReview }: { profile: BrandProfile; onReview: 
       <div className="mt-4 rounded-xl border border-line bg-canvas/70 p-3">
         {profile.linkedin ? (
           <div className="flex items-center gap-3">
-            {profile.linkedin.picture ? (
+            {profile.linkedin.picture && profile.linkedin.picture !== brokenPicture ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={profile.linkedin.picture} alt="" className="size-9 rounded-full object-cover" />
+              <img
+                src={profile.linkedin.picture}
+                alt=""
+                className="size-9 shrink-0 rounded-full object-cover"
+                // LinkedIn's photo links expire.
+                onError={() => setBrokenPicture(profile.linkedin?.picture ?? null)}
+              />
             ) : (
-              <span className="grid size-9 place-items-center rounded-full bg-linkedin text-[13px] font-semibold text-surface">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-linkedin text-[13px] font-semibold text-surface">
                 {profile.linkedin.name.charAt(0)}
               </span>
             )}
@@ -110,13 +130,14 @@ function LinkedInCard({ profile, onReview }: { profile: BrandProfile; onReview: 
               <p className="truncate text-[13px] font-medium text-ink">{profile.linkedin.name}</p>
               <p className="text-[11.5px] text-muted">Connected {formatRelative(profile.linkedin.connectedAt)}</p>
             </div>
-            <Badge tone="green" dot className="ml-auto">
+            <Badge tone="green" dot className="ml-auto shrink-0">
               Connected
             </Badge>
           </div>
         ) : caps === null ? (
           <div className="skeleton h-9 rounded-lg" />
         ) : caps.linkedin ? (
+          // eslint-disable-next-line @next/next/no-html-link-for-pages -- OAuth redirect route, needs a full navigation
           <a
             href="/api/auth/linkedin/start?return=/app/brand-dna"
             className={buttonClass({ variant: "secondary", size: "sm", className: "w-full" })}
@@ -187,15 +208,18 @@ function LinkedInCard({ profile, onReview }: { profile: BrandProfile; onReview: 
 
 /* ── 2. Upload / paste ────────────────────────────────────── */
 
-function UploadCard({ onReview }: { onReview: (b: ReviewBatch) => void }) {
+function UploadCard({ profile, onReview }: { profile: BrandProfile; onReview: (b: ReviewBatch) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const [mode, setMode] = useState<"upload" | "paste">("upload");
-  const [pasted, setPasted] = useState("");
+  const [draft, setPasted] = useDraft(`paste:${profile.id}`);
+  const pasted = draft ?? "";
+  const hintId = useId();
   const { busy, run } = useFileImport(onReview);
-  const toast = useToast();
 
   const pastedPosts = splitPasted(pasted);
+  const valid = pastedPosts.filter((p) => p.length >= MIN_CHARS);
+  const short = pastedPosts.length - valid.length;
 
   function onDrop(e: DragEvent) {
     e.preventDefault();
@@ -212,41 +236,29 @@ function UploadCard({ onReview }: { onReview: (b: ReviewBatch) => void }) {
         description="Drop in exports, docs or past posts. Several files at once is fine."
       />
 
-      <div className="mt-4 flex gap-1 rounded-xl border border-line bg-cream/70 p-0.5" role="tablist">
-        {(["upload", "paste"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="tab"
-            aria-selected={mode === m}
-            onClick={() => setMode(m)}
-            className={cn(
-              "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[10px] text-[12.5px] font-medium transition",
-              mode === m ? "bg-surface text-ink shadow-soft" : "text-muted hover:text-ink",
-            )}
-          >
-            {m === "upload" ? <FileUp className="size-3.5" /> : <ClipboardPaste className="size-3.5" />}
-            {m === "upload" ? "Upload files" : "Paste text"}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        stretch
+        className="mt-4"
+        value={mode}
+        onChange={setMode}
+        ariaLabel="How to add posts"
+        options={[
+          { value: "upload", label: "Upload files", icon: <FileUp className="size-3.5" /> },
+          { value: "paste", label: "Paste text", icon: <ClipboardPaste className="size-3.5" /> },
+        ]}
+      />
 
       {mode === "upload" ? (
         <div
           onDragOver={(e) => {
             e.preventDefault();
-            setDrag(true);
+            if (!busy) setDrag(true);
           }}
-          onDragLeave={() => setDrag(false)}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false);
+          }}
           onDrop={onDrop}
-          onClick={() => inputRef.current?.click()}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
-          className={cn(
-            "mt-3 flex min-h-[176px] flex-1 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center transition-all duration-200",
-            drag ? "scale-[1.01] border-primary bg-accent-soft" : "border-line-strong bg-canvas/50 hover:border-sage hover:bg-accent-soft/40",
-          )}
+          className="mt-3 flex flex-1 flex-col"
         >
           <input
             ref={inputRef}
@@ -259,48 +271,67 @@ function UploadCard({ onReview }: { onReview: (b: ReviewBatch) => void }) {
               e.target.value = "";
             }}
           />
-          {busy ? (
-            <>
-              <span className="mb-3 size-8 animate-spin rounded-full border-2 border-accent border-t-primary" />
-              <p className="text-[13px] font-medium text-ink">Reading your files…</p>
-            </>
-          ) : (
-            <>
-              <UploadCloud className={cn("mb-2 size-7 transition", drag ? "text-primary" : "text-sage")} />
-              <p className="text-[13px] font-medium text-ink">Drop files or click to browse</p>
-              <p className="mt-1 text-[11.5px] text-muted">TXT · CSV · PDF · DOCX — up to 5 MB each</p>
-            </>
-          )}
+          <button
+            type="button"
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) inputRef.current?.click();
+            }}
+            className={cn(
+              "flex min-h-[176px] flex-1 flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-6 text-center transition-all duration-200",
+              busy ? "cursor-progress" : "cursor-pointer",
+              drag ? "scale-[1.01] border-primary bg-accent-soft" : "border-line-strong bg-canvas/50 hover:border-sage hover:bg-accent-soft/40",
+            )}
+          >
+            {busy ? (
+              <>
+                <span className="mb-3 size-8 animate-spin rounded-full border-2 border-accent border-t-primary" aria-hidden />
+                <span className="text-[13px] font-medium text-ink">Reading your files…</span>
+              </>
+            ) : (
+              <>
+                <UploadCloud className={cn("mb-2 size-7 transition", drag ? "text-primary" : "text-sage")} aria-hidden />
+                <span className="text-[13px] font-medium text-ink">Drop files or click to browse</span>
+                <span className="mt-1 text-[11.5px] text-muted">TXT · CSV · PDF · DOCX — up to 10 files, 5 MB each</span>
+              </>
+            )}
+          </button>
+          <span role="status" className="sr-only">
+            {busy ? "Reading your files…" : ""}
+          </span>
         </div>
       ) : (
         <div className="mt-3 flex flex-1 flex-col">
           <Textarea
             value={pasted}
-            onChange={(e) => setPasted(e.target.value)}
+            onChange={(e) => setPasted(e.target.value || null)}
             rows={7}
             placeholder={"Paste one or more posts.\n\nSeparate posts with a line containing\n---"}
             className="flex-1 resize-none text-[13px]"
+            aria-label="Posts to add"
+            aria-describedby={hintId}
           />
           <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-[11.5px] text-muted">
-              {pastedPosts.length} post{pastedPosts.length === 1 ? "" : "s"} detected
+            <span id={hintId} className="text-[11.5px] text-muted">
+              {valid.length} post{valid.length === 1 ? "" : "s"} ready
+              {short ? (
+                <span className="text-warn">
+                  {" "}
+                  · {short} too short (each needs {MIN_CHARS} characters)
+                </span>
+              ) : null}
             </span>
             <Button
               size="sm"
-              disabled={!pastedPosts.length}
-              onClick={() => {
-                const valid = pastedPosts.filter((p) => p.length >= 40);
-                if (!valid.length) {
-                  toast("Each post needs at least 40 characters", "error");
-                  return;
-                }
+              disabled={!valid.length}
+              onClick={() =>
                 onReview({
                   source: "paste",
                   items: valid.map((text) => ({ text, sourceLabel: "Pasted" })),
-                  note: valid.length < pastedPosts.length ? `${pastedPosts.length - valid.length} very short snippet(s) were skipped.` : undefined,
-                });
-                setPasted("");
-              }}
+                  note: short ? `${short} snippet${short === 1 ? "" : "s"} under ${MIN_CHARS} characters left out.` : undefined,
+                  onAdded: () => setPasted(null),
+                })
+              }
             >
               Review posts
             </Button>
@@ -313,19 +344,21 @@ function UploadCard({ onReview }: { onReview: (b: ReviewBatch) => void }) {
 
 /* ── 3. Website URL ───────────────────────────────────────── */
 
-function UrlCard({ onReview }: { onReview: (b: ReviewBatch) => void }) {
-  const [url, setUrl] = useState("");
+function UrlCard({ profile, onReview }: { profile: BrandProfile; onReview: (b: ReviewBatch) => void }) {
+  const [draft, setUrl] = useDraft(`url:${profile.id}`);
+  const url = draft ?? "";
+  const errorId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function go() {
-    if (!url.trim()) return;
+    if (!url.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
       const res = await importFromUrl(url.trim());
-      onReview({ source: "url", items: res.samples, note: res.note });
-      setUrl("");
+      if (res.samples.length) onReview({ source: "url", items: res.samples, note: res.note, onAdded: () => setUrl(null) });
+      else setError("We couldn’t find any writing on that page. Try another link, or paste the text instead.");
     } catch (err) {
       setError(err instanceof ClientApiError ? err.message : "Couldn’t import that page.");
     } finally {
@@ -350,19 +383,27 @@ function UrlCard({ onReview }: { onReview: (b: ReviewBatch) => void }) {
       >
         <Input
           value={url}
+          readOnly={busy}
           onChange={(e) => {
-            setUrl(e.target.value);
+            setUrl(e.target.value || null);
             setError(null);
           }}
           placeholder="https://yourblog.com/my-best-essay"
           inputMode="url"
+          autoComplete="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={2048}
           aria-label="Website URL"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
         />
         <Button type="submit" variant="secondary" className="mt-2.5 w-full" loading={busy} disabled={!url.trim()}>
           Find my writing
         </Button>
       </form>
-      {error ? <p className="mt-3 rounded-xl bg-danger-soft/70 p-3 text-[12.5px] leading-relaxed text-danger">{error}</p> : null}
+      {error ? <p id={errorId} role="alert" className="mt-3 rounded-xl bg-danger-soft/70 p-3 text-[12.5px] leading-relaxed text-danger">{error}</p> : null}
 
       <div className="mt-auto space-y-2 pt-4 text-[11.5px] leading-relaxed text-muted">
         <p className="flex gap-2">

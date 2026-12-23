@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, FlaskConical, Fingerprint, Sparkles, Wand2 } from "lucide-react";
+import { Copy, FlaskConical, Fingerprint, RefreshCw, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Input, Skeleton } from "@/components/ui/primitives";
 import { Segmented } from "@/components/ui/interactive";
@@ -12,6 +12,9 @@ import { useWorkspace } from "@/lib/store";
 import type { BrandProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ClientApiError, testMyVoice } from "./api";
+
+/** The server rejects anything shorter. */
+const MIN_TOPIC = 3;
 
 const IDEAS = [
   "Why most meetings should be documents",
@@ -25,17 +28,17 @@ export function TestVoice({ profile }: { profile: BrandProfile }) {
   const [topic, setTopic] = useState("");
   const [platform, setPlatform] = useState<"linkedin" | "x">("linkedin");
   const [state, setState] = useState<
-    { status: "idle" } | { status: "loading" } | { status: "done"; generic: string; personalized: string } | { status: "error"; message: string }
+    { status: "idle" } | { status: "loading" } | { status: "done"; platform: "linkedin" | "x"; generic: string; personalized: string } | { status: "error"; message: string }
   >({ status: "idle" });
 
   async function run(t = topic) {
     const brand = buildBrandContext(profile, ws.feedback);
-    if (!brand || !t.trim()) return;
+    if (!brand || t.trim().length < MIN_TOPIC || state.status === "loading") return;
     setTopic(t);
     setState({ status: "loading" });
     try {
       const res = await testMyVoice({ topic: t.trim(), platform, brand });
-      setState({ status: "done", generic: res.generic, personalized: res.personalized });
+      setState({ status: "done", platform, generic: res.generic, personalized: res.personalized });
     } catch (err) {
       setState({ status: "error", message: err instanceof ClientApiError ? err.message : "Something went wrong." });
     }
@@ -59,7 +62,7 @@ export function TestVoice({ profile }: { profile: BrandProfile }) {
               <FlaskConical className="size-[18px]" />
             </div>
             <div>
-              <h3 className="font-display text-[26px] leading-none text-ink">Test my voice</h3>
+              <h2 className="font-display text-[26px] leading-none text-ink">Test my voice</h2>
               <p className="mt-1.5 text-[13px] text-muted">Give any topic. See a standard AI draft next to one written with your Brand DNA.</p>
             </div>
           </div>
@@ -83,12 +86,13 @@ export function TestVoice({ profile }: { profile: BrandProfile }) {
         >
           <Input
             value={topic}
-            onChange={(e) => setTopic(e.target.value.slice(0, 500))}
+            onChange={(e) => setTopic(e.target.value)}
+            maxLength={500}
             placeholder="e.g. Why I stopped doing weekly status meetings"
             className="h-11 flex-1"
             aria-label="Topic"
           />
-          <Button type="submit" size="lg" className="h-11" loading={state.status === "loading"} disabled={!topic.trim()} leading={<Wand2 className="size-4" />}>
+          <Button type="submit" size="lg" className="h-11" loading={state.status === "loading"} disabled={topic.trim().length < MIN_TOPIC} leading={<Wand2 className="size-4" />}>
             Write both
           </Button>
         </form>
@@ -99,7 +103,7 @@ export function TestVoice({ profile }: { profile: BrandProfile }) {
               type="button"
               onClick={() => run(i)}
               disabled={state.status === "loading"}
-              className="rounded-full border border-line bg-surface px-3 py-1 text-[12px] text-ink-soft transition hover:border-sage hover:text-ink disabled:opacity-50"
+              className="rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[12px] text-ink-soft transition hover:border-sage hover:text-ink disabled:opacity-50"
             >
               {i}
             </button>
@@ -107,6 +111,9 @@ export function TestVoice({ profile }: { profile: BrandProfile }) {
         </div>
       </div>
 
+      <p role="status" className="sr-only">
+        {state.status === "loading" ? "Writing both drafts…" : state.status === "done" ? "Both drafts are ready." : ""}
+      </p>
       <div className="grid md:grid-cols-2">
         <OutputPane
           label="Standard AI"
@@ -128,11 +135,16 @@ export function TestVoice({ profile }: { profile: BrandProfile }) {
       </div>
 
       {state.status === "error" ? (
-        <p className="border-t border-line bg-danger-soft/50 px-6 py-3 text-[12.5px] text-danger">{state.message}</p>
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-danger-soft/50 px-5 py-3 sm:px-6">
+          <p className="min-w-0 text-[12.5px] text-danger">{state.message}</p>
+          <Button size="sm" variant="secondary" onClick={() => run()} disabled={topic.trim().length < MIN_TOPIC} leading={<RefreshCw className="size-3.5" />}>
+            Retry
+          </Button>
+        </div>
       ) : null}
       {state.status === "done" ? (
         <p className="border-t border-line px-6 py-3 text-[11.5px] text-muted">
-          Placeholders like [your example] mark spots where a real story of yours belongs. We never invent personal facts.
+          Written for {state.platform === "x" ? "X" : "LinkedIn"}. Placeholders like [your example] mark spots where a real story of yours belongs. We never invent personal facts.
         </p>
       ) : null}
     </Card>
@@ -178,7 +190,7 @@ function OutputPane({
           <Skeleton className="h-4 w-11/12" />
         </div>
       ) : text ? (
-        <p className="animate-fade-in whitespace-pre-line text-[13.5px] leading-[1.65] text-ink">{text}</p>
+        <p className="animate-fade-in whitespace-pre-line wrap-anywhere text-[13.5px] leading-[1.65] text-ink">{text}</p>
       ) : (
         <div className="grid flex-1 place-items-center rounded-2xl border border-dashed border-line text-center">
           <p className="px-6 text-[12.5px] text-faint">Your {label === "Standard AI" ? "baseline" : "personalised"} draft appears here</p>

@@ -23,12 +23,13 @@ export function Locked({
   const { open } = useUpgrade();
   if (!locked) return <>{children}</>;
   return (
-    <div className={cn("relative overflow-hidden rounded-[var(--radius-card)]", className)}>
+    <div className={cn("relative overflow-clip rounded-[var(--radius-card)]", className)}>
       <div className="pointer-events-none select-none blur-[6px] saturate-50" aria-hidden inert>
         {children}
       </div>
       <div className="absolute inset-0 grid place-items-center bg-canvas/40 p-6">
-        <div className="max-w-xs rounded-2xl border border-line bg-surface/95 p-5 text-center shadow-lift backdrop-blur">
+        {/* Sticky, so the way to unlock a section several screens tall stays in view. */}
+        <div className="sticky bottom-24 top-24 max-w-xs rounded-2xl border border-line bg-surface/95 p-5 text-center shadow-lift backdrop-blur">
           <div className="mx-auto mb-3 grid size-10 place-items-center rounded-full bg-accent text-primary">
             <Lock className="size-4" />
           </div>

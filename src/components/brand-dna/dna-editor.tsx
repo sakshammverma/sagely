@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/interactive";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input, Label, Textarea } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { workspace } from "@/lib/store";
 import type { BrandDNA, BrandProfile } from "@/lib/types";
+import { useWarnOnUnload } from "./drafts";
 
 const LIST_FIELDS: { key: string; label: string; get: (d: BrandDNA) => string[]; set: (d: BrandDNA, v: string[]) => BrandDNA }[] = [
   { key: "traits", label: "Personality traits", get: (d) => d.personalityTraits, set: (d, v) => ({ ...d, personalityTraits: v }) },
@@ -27,43 +29,118 @@ const LIST_FIELDS: { key: string; label: string; get: (d: BrandDNA) => string[];
 ];
 
 const toLines = (v: string) =>
-  v
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  Array.from(
+    new Set(
+      v
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
 
 export function DnaEditor({ profile, open, onClose }: { profile: BrandProfile; open: boolean; onClose: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const dirty = useRef(false);
+  const body = useRef<HTMLDivElement>(null);
+
+  function requestClose() {
+    if (!dirty.current) return onClose();
+    // Browsers let a repeated Escape close a dialog no matter what; bring the edits back before asking.
+    const el = body.current?.closest("dialog");
+    if (el && !el.open) el.showModal();
+    setAsking(true);
+  }
+
+  useEffect(() => {
+    const el = open ? body.current?.closest("dialog") : null;
+    if (!el) return;
+    const onCancel = (e: Event) => {
+      if (e.target !== el || !dirty.current) return;
+      e.preventDefault();
+      setAsking(true);
+    };
+    el.addEventListener("cancel", onCancel);
+    return () => el.removeEventListener("cancel", onCancel);
+  }, [open]);
+
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      size="lg"
-      title="Edit your Brand DNA"
-      description="Fine-tune anything the analysis got wrong. Your edits are used in every generation and kept when you refine."
-    >
-      {open && profile.dna ? <EditorBody profile={profile} dna={profile.dna} onClose={onClose} /> : null}
-    </Dialog>
+    <>
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        size="lg"
+        title="Edit your Brand DNA"
+        description="Fine-tune anything the analysis got wrong. Your edits are used in every generation and kept when you refine."
+      >
+        <div ref={body}>
+          {open && profile.dna ? (
+            <EditorBody
+              profile={profile}
+              dna={profile.dna}
+              onDirty={(d) => {
+                dirty.current = d;
+              }}
+              onCancel={requestClose}
+              onSaved={onClose}
+            />
+          ) : null}
+        </div>
+      </Dialog>
+      <ConfirmDialog
+        open={asking}
+        title="Discard your changes?"
+        description="Your edits to this Brand DNA haven’t been saved."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          setAsking(false);
+          onClose();
+        }}
+        onClose={() => setAsking(false)}
+      />
+    </>
   );
 }
 
-function EditorBody({ profile, dna, onClose }: { profile: BrandProfile; dna: BrandDNA; onClose: () => void }) {
+const listText = (dna: BrandDNA): Record<string, string> =>
+  Object.fromEntries(LIST_FIELDS.map((f) => [f.key, f.get(dna).join("\n")]));
+
+function EditorBody({
+  profile,
+  dna,
+  onDirty,
+  onCancel,
+  onSaved,
+}: {
+  profile: BrandProfile;
+  dna: BrandDNA;
+  onDirty: (dirty: boolean) => void;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
   const toast = useToast();
-  const [draft, setDraft] = useState<BrandDNA>(dna);
-  const [lists, setLists] = useState<Record<string, string>>(() =>
-    Object.fromEntries(LIST_FIELDS.map((f) => [f.key, f.get(dna).join("\n")])),
-  );
+  const [initial] = useState(() => ({ dna, lists: listText(dna) }));
+  const [draft, setDraft] = useState<BrandDNA>(initial.dna);
+  const [lists, setLists] = useState(initial.lists);
+  const dirty = JSON.stringify([draft, lists]) !== JSON.stringify([initial.dna, initial.lists]);
+
+  useWarnOnUnload(dirty);
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  });
 
   function save() {
     let next = draft;
     for (const f of LIST_FIELDS) next = f.set(next, toLines(lists[f.key] ?? ""));
     workspace.editDNA(profile.id, next);
     toast("Brand DNA updated");
-    onClose();
+    onSaved();
   }
 
   return (
     <div>
-      <div className="thin-scroll max-h-[60vh] space-y-5 overflow-y-auto pr-1">
+      <div className="thin-scroll space-y-5 sm:-mx-1 sm:max-h-[60vh] sm:overflow-y-auto sm:px-1">
         <div>
           <Label htmlFor="dna-summary">Voice summary</Label>
           <Textarea
@@ -118,7 +195,7 @@ function EditorBody({ profile, dna, onClose }: { profile: BrandProfile; dna: Bra
                       tone: draft.tone.map((x, j) => (j === i ? { ...x, value: Number(e.target.value) } : x)),
                     })
                   }
-                  className="w-full accent-[#355b45]"
+                  className="h-6 w-full accent-[#355b45]"
                   aria-label={`${t.left} to ${t.right}`}
                 />
               </div>
@@ -135,7 +212,7 @@ function EditorBody({ profile, dna, onClose }: { profile: BrandProfile; dna: Bra
                 max={100}
                 value={draft.professionalism}
                 onChange={(e) => setDraft({ ...draft, professionalism: Number(e.target.value) })}
-                className="w-full accent-[#355b45]"
+                className="h-6 w-full accent-[#355b45]"
                 aria-label="Professionalism"
               />
             </div>
@@ -166,7 +243,7 @@ function EditorBody({ profile, dna, onClose }: { profile: BrandProfile; dna: Bra
           </div>
         </div>
 
-        <p className="text-[12px] text-muted">Lists below: one item per line.</p>
+        <p id="dna-lists-hint" className="text-[12px] text-muted">Lists below: one item per line.</p>
         <div className="grid gap-4 sm:grid-cols-2">
           {LIST_FIELDS.map((f) => (
             <div key={f.key}>
@@ -174,6 +251,7 @@ function EditorBody({ profile, dna, onClose }: { profile: BrandProfile; dna: Bra
               <Textarea
                 id={`dna-${f.key}`}
                 rows={4}
+                aria-describedby="dna-lists-hint"
                 className="text-[13px]"
                 value={lists[f.key]}
                 onChange={(e) => setLists({ ...lists, [f.key]: e.target.value })}
@@ -182,8 +260,8 @@ function EditorBody({ profile, dna, onClose }: { profile: BrandProfile; dna: Bra
           ))}
         </div>
       </div>
-      <div className="mt-5 flex justify-end gap-2 border-t border-line pt-4">
-        <Button variant="secondary" onClick={onClose}>
+      <div className="mt-5 flex justify-end gap-2 border-t border-line bg-surface pt-4 max-sm:sticky max-sm:bottom-0 max-sm:-mx-6 max-sm:px-6 max-sm:pb-4">
+        <Button variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
         <Button onClick={save}>Save changes</Button>
