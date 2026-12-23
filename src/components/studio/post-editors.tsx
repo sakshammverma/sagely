@@ -1,19 +1,51 @@
 "use client";
 
-import { useLayoutEffect, useRef, type ComponentProps } from "react";
-import { Globe2, MessageCircle, Plus, Repeat2, ThumbsUp, Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { Globe2, MessageCircle, Plus, Repeat2, ThumbsUp, Trash2, Undo2, X } from "lucide-react";
 import type { LinkedInVariant, XVariant } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, uid } from "@/lib/utils";
+
+const LINKEDIN_LIMIT = 3000;
+
+/** The post exactly as it would be pasted into LinkedIn. */
+export function linkedInText(v: LinkedInVariant): string {
+  return [v.hook, v.body, v.hashtags.map((h) => `#${h}`).join(" ")].filter((part) => part.trim()).join("\n\n");
+}
+
+function fitHeight(el: HTMLTextAreaElement) {
+  const { scrollX, scrollY } = window;
+  el.style.height = "0px";
+  el.style.height = `${el.scrollHeight}px`;
+  // Collapsing it for a moment can shorten the page enough to move the scroll position.
+  if (window.scrollY !== scrollY) window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+}
 
 /** Textarea that grows with its content — feels like editing the post in place. */
 export function AutoTextarea({ className, value, ...props }: ComponentProps<"textarea"> & { value: string }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
+    if (ref.current) fitHeight(ref.current);
+  }, [value]);
+  useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [value]);
+    // The text rewraps when the box gets another width or the web font arrives.
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fitHeight(el);
+    });
+    ro.observe(el);
+    let alive = true;
+    document.fonts?.ready.then(() => {
+      if (alive) fitHeight(el);
+    });
+    return () => {
+      alive = false;
+      ro.disconnect();
+    };
+  }, []);
   return (
     <textarea
       ref={ref}
@@ -42,13 +74,17 @@ export function LinkedInEditor({
   onChange,
   authorName,
   image,
+  onRemoveImage,
 }: {
   variant: LinkedInVariant;
   onChange: (v: LinkedInVariant) => void;
   authorName: string;
   image: string | null;
+  onRemoveImage: () => void;
 }) {
-  const full = `${variant.hook}\n\n${variant.body}`;
+  const length = linkedInText(variant).length;
+  // Kept as typed while focused: rebuilding it from the tags would swallow each space and comma.
+  const [tagDraft, setTagDraft] = useState<string | null>(null);
   const hookOver = variant.hook.length > 140;
   return (
     <div className="rounded-2xl border border-line bg-surface shadow-soft">
@@ -82,35 +118,46 @@ export function LinkedInEditor({
           onChange={(e) => onChange({ ...variant, body: e.target.value })}
           className="px-1.5 py-1 text-[14.5px] leading-[1.6] text-ink-soft"
         />
-        <input
+        <AutoTextarea
           aria-label="Hashtags"
-          value={variant.hashtags.map((h) => `#${h}`).join(" ")}
-          onChange={(e) =>
-            onChange({
-              ...variant,
-              hashtags: e.target.value
-                .split(/[\s,]+/)
-                .map((h) => h.replace(/^#/, ""))
-                .filter(Boolean),
-            })
-          }
+          value={tagDraft ?? variant.hashtags.map((h) => `#${h}`).join(" ")}
+          onChange={(e) => {
+            setTagDraft(e.target.value);
+            onChange({ ...variant, hashtags: e.target.value.split(/[\s,#]+/).filter(Boolean) });
+          }}
+          onBlur={() => setTagDraft(null)}
+          autoComplete="off"
           placeholder="#hashtags"
-          className="mt-1 w-full rounded-lg bg-transparent px-1.5 py-1 text-[14px] font-medium text-linkedin outline-none placeholder:text-faint hover:bg-canvas/60 focus:bg-canvas/70"
+          className="mt-1 px-1.5 py-1 text-[14px] font-medium text-linkedin placeholder:text-faint"
         />
       </div>
 
       {image ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={image} alt="Attached visual" className="aspect-square w-full border-y border-line object-cover" />
+        <div className="relative">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={image} alt="Attached quote card" className="h-auto w-full border-y border-line" />
+          <button
+            type="button"
+            onClick={onRemoveImage}
+            aria-label="Remove the attached quote card"
+            title="Remove"
+            className="absolute right-3 top-3 grid size-8 place-items-center rounded-full bg-ink/80 text-[#f5f1e8] transition hover:bg-ink"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
       ) : null}
 
-      <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-[12.5px] text-muted sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 text-[12.5px] text-muted sm:px-5">
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5"><ThumbsUp className="size-4" /> Like</span>
           <span className="inline-flex items-center gap-1.5"><MessageCircle className="size-4" /> Comment</span>
           <span className="hidden items-center gap-1.5 sm:inline-flex"><Repeat2 className="size-4" /> Repost</span>
         </div>
-        <span className="tabular-nums">{full.length.toLocaleString()} / 3,000</span>
+        <span className={cn("whitespace-nowrap tabular-nums", length > LINKEDIN_LIMIT && "font-medium text-danger")}>
+          {length.toLocaleString()} / {LINKEDIN_LIMIT.toLocaleString()}
+          {length > LINKEDIN_LIMIT ? " · too long" : ""}
+        </span>
       </div>
     </div>
   );
@@ -126,27 +173,59 @@ export function XEditor({
   authorName: string;
 }) {
   const handle = `@${authorName.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 14) || "you"}`;
+  // Rows are added and removed in place, so they need keys that aren't their position.
+  const [keys, setKeys] = useState(() => variant.posts.map(() => uid("post")));
+  const [removed, setRemoved] = useState<{ index: number; key: string; text: string } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** Runs after React has drawn the change that added or removed the element. */
+  const focusLater = (selector: string) =>
+    requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(selector)?.focus());
+
+  const add = () => {
+    const key = uid("post");
+    setKeys([...keys, key]);
+    onChange({ ...variant, posts: [...variant.posts, ""] });
+    focusLater(`[data-post="${key}"]`);
+  };
+  const remove = (i: number) => {
+    const text = variant.posts[i];
+    setRemoved(text.trim() ? { index: i, key: keys[i], text } : null);
+    setKeys(keys.filter((_, idx) => idx !== i));
+    onChange({ ...variant, posts: variant.posts.filter((_, idx) => idx !== i) });
+    focusLater(text.trim() ? "[data-undo]" : "[data-add]");
+  };
+  const undoRemove = () => {
+    if (!removed) return;
+    const { index, key, text } = removed;
+    setKeys([...keys.slice(0, index), key, ...keys.slice(index)]);
+    onChange({ ...variant, posts: [...variant.posts.slice(0, index), text, ...variant.posts.slice(index)] });
+    setRemoved(null);
+    focusLater(`[data-post="${key}"]`);
+  };
+
   const setPost = (i: number, text: string) =>
     onChange({ ...variant, posts: variant.posts.map((p, idx) => (idx === i ? text : p)) });
 
   return (
-    <div className="rounded-2xl border border-line bg-surface shadow-soft">
+    <div ref={rootRef} className="rounded-2xl border border-line bg-surface shadow-soft">
       {variant.posts.map((post, i) => {
         const over = post.length > 280;
         const last = i === variant.posts.length - 1;
         return (
-          <div key={i} className={cn("relative flex gap-3 px-4 pt-4 sm:px-5", last ? "pb-3" : "pb-1")}>
+          <div key={keys[i] ?? i} className={cn("relative flex gap-3 px-4 pt-4 sm:px-5", last ? "pb-3" : "pb-1")}>
             <div className="flex flex-col items-center">
               <Avatar name={authorName} />
               {!last ? <span className="mt-1 w-0.5 flex-1 rounded-full bg-line" /> : null}
             </div>
             <div className="min-w-0 flex-1 pb-3">
               <p className="flex items-center gap-1.5 text-[13.5px]">
-                <span className="font-semibold text-ink">{authorName}</span>
-                <span className="text-muted">{handle}</span>
+                <span className="truncate font-semibold text-ink">{authorName}</span>
+                <span className="shrink-0 text-muted">{handle}</span>
               </p>
               <AutoTextarea
                 aria-label={`Post ${i + 1}`}
+                data-post={keys[i]}
+                placeholder="Write the next post…"
                 value={post}
                 onChange={(e) => setPost(i, e.target.value)}
                 className="-ml-1.5 mt-0.5 px-1.5 py-1 text-[14.5px] leading-[1.5] text-ink"
@@ -158,8 +237,8 @@ export function XEditor({
                   {variant.posts.length > 1 ? (
                     <button
                       type="button"
-                      onClick={() => onChange({ ...variant, posts: variant.posts.filter((_, idx) => idx !== i) })}
-                      className="grid size-7 place-items-center rounded-lg text-faint transition hover:bg-cream hover:text-danger"
+                      onClick={() => remove(i)}
+                      className="grid size-8 place-items-center rounded-lg text-faint transition hover:bg-cream hover:text-danger"
                       aria-label={`Remove post ${i + 1}`}
                     >
                       <Trash2 className="size-3.5" />
@@ -171,9 +250,25 @@ export function XEditor({
           </div>
         );
       })}
+      <div role="status">
+        {removed ? (
+          <p className="flex items-center justify-between gap-3 border-t border-line px-4 py-1.5 text-[12.5px] text-muted sm:px-5">
+            Post {removed.index + 1} removed
+            <button
+              type="button"
+              data-undo
+              onClick={undoRemove}
+              className="inline-flex min-h-8 items-center gap-1.5 font-medium text-primary hover:underline"
+            >
+              <Undo2 className="size-3.5" /> Undo
+            </button>
+          </p>
+        ) : null}
+      </div>
       <button
         type="button"
-        onClick={() => onChange({ ...variant, posts: [...variant.posts, ""] })}
+        data-add
+        onClick={add}
         className="flex w-full items-center justify-center gap-1.5 border-t border-line py-2.5 text-[12.5px] font-medium text-muted transition hover:bg-canvas hover:text-ink"
       >
         <Plus className="size-3.5" /> Add to thread
@@ -189,7 +284,7 @@ function CharRing({ count }: { count: number }) {
   const color = count > 280 ? "#a9533d" : count > 250 ? "#a77b29" : "#355b45";
   return (
     <span className="inline-flex items-center gap-1.5 text-[11.5px] tabular-nums text-muted">
-      <svg viewBox="0 0 20 20" className="size-5 -rotate-90">
+      <svg viewBox="0 0 20 20" className="size-5 -rotate-90" aria-hidden>
         <circle cx="10" cy="10" r={r} fill="none" stroke="#e5dfd1" strokeWidth="2" />
         <circle cx="10" cy="10" r={r} fill="none" stroke={color} strokeWidth="2" strokeDasharray={c} strokeDashoffset={c * (1 - pct)} strokeLinecap="round" />
       </svg>

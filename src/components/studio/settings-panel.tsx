@@ -1,9 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { Fingerprint, LineChart, Lock, Sparkles, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, Label } from "@/components/ui/primitives";
+import { Badge, Card } from "@/components/ui/primitives";
 import { ChipGroup, Disclosure, Segmented, Switch } from "@/components/ui/interactive";
 import { LinkedInIcon, XIcon } from "@/components/ui/platform-icons";
 import { CTAS, EMOJI, LENGTHS, OBJECTIVES, STYLES } from "@/lib/options";
@@ -21,6 +22,7 @@ export function SettingsPanel({
   usePerf,
   onUsePerf,
   ready,
+  waitingFor,
   generating,
   remaining,
   aiConfigured,
@@ -35,6 +37,8 @@ export function SettingsPanel({
   usePerf: boolean;
   onUsePerf: (v: boolean) => void;
   ready: boolean;
+  /** Why generating has to wait, while the source is being read. */
+  waitingFor: string | null;
   generating: boolean;
   remaining: number;
   aiConfigured: boolean | null;
@@ -50,14 +54,17 @@ export function SettingsPanel({
   const stylesAllowed = canUse(plan, "allStyles");
   const perfAllowed = canUse(plan, "performanceGeneration");
 
+  const [askedForBrand, setAskedForBrand] = useState(false);
+
   const pickStyle = (v: WritingStyle) => {
     const meta = STYLES.find((s) => s.value === v);
     if (v === "brand") {
       if (!brandAllowed) return openUpgrade("Write every post in your own voice with Brand DNA — available on Pro.");
-      if (!hasDNA) return; // handled by the setup link below
+      if (!hasDNA) return setAskedForBrand(true);
     } else if (meta?.pro && !stylesAllowed) {
       return openUpgrade(`The ${meta.label} style is part of Pro, along with Brand DNA and content scoring.`);
     }
+    setAskedForBrand(false);
     set("style", v);
   };
 
@@ -67,13 +74,15 @@ export function SettingsPanel({
     locked: s.value === "brand" ? !brandAllowed : Boolean(s.pro) && !stylesAllowed,
   }));
 
-  const disabledReason = !ready
-    ? "Add a source first"
-    : aiConfigured === false
-      ? "AI isn’t configured on this deployment"
-      : remaining <= 0
-        ? "Monthly limit reached"
-        : null;
+  const disabledReason =
+    waitingFor ??
+    (!ready
+      ? "Add a source first"
+      : aiConfigured === false
+        ? "AI generation isn’t available right now"
+        : remaining <= 0
+          ? "Monthly limit reached"
+          : null);
 
   return (
     <Card className="p-5 sm:p-6">
@@ -89,7 +98,7 @@ export function SettingsPanel({
 
       <div className="space-y-5">
         <div>
-          <Label>Platform</Label>
+          <GroupLabel>Platform</GroupLabel>
           <Segmented
             stretch
             value={settings.platform}
@@ -104,12 +113,20 @@ export function SettingsPanel({
         </div>
 
         <div>
-          <Label>Writing style</Label>
-          <ChipGroup value={settings.style} onChange={pickStyle} options={styleOptions} />
+          <GroupLabel>Writing style</GroupLabel>
+          <ChipGroup value={settings.style} onChange={pickStyle} options={styleOptions} ariaLabel="Writing style" />
           {settings.style === "brand" && hasDNA ? (
             <p className="mt-2 flex items-center gap-1.5 text-[12px] text-primary">
               <Fingerprint className="size-3.5" />
               Writing as <span className="font-medium">{profile?.dna?.personality}</span> · {profile?.name}
+            </p>
+          ) : !hasDNA && askedForBrand ? (
+            <p role="alert" className="mt-2 rounded-xl border border-warn/25 bg-warn-soft/50 px-3 py-2 text-[12.5px] leading-snug text-ink-soft">
+              My Brand Voice needs a Brand DNA first.{" "}
+              <Link href="/app/brand-dna" className="font-medium text-primary underline underline-offset-2">
+                Set up your Brand DNA
+              </Link>{" "}
+              from a few posts you’ve written, then pick it here.
             </p>
           ) : !hasDNA ? (
             <p className="mt-2 text-[12px] text-muted">
@@ -124,8 +141,8 @@ export function SettingsPanel({
         </div>
 
         <div>
-          <Label>Objective</Label>
-          <ChipGroup value={settings.objective} onChange={(v) => set("objective", v)} options={OBJECTIVES} />
+          <GroupLabel>Objective</GroupLabel>
+          <ChipGroup value={settings.objective} onChange={(v) => set("objective", v)} options={OBJECTIVES} ariaLabel="Objective" />
         </div>
 
         <PerformanceToggle
@@ -139,13 +156,13 @@ export function SettingsPanel({
         <Disclosure title="Advanced options" description="Length, emoji, CTA, hashtags, thread format">
           <div className="space-y-4">
             <Row label="Length">
-              <Segmented size="sm" value={settings.length} onChange={(v) => set("length", v)} options={LENGTHS} />
+              <Segmented size="sm" value={settings.length} onChange={(v) => set("length", v)} options={LENGTHS} ariaLabel="Length" />
             </Row>
             <Row label="Emoji">
-              <Segmented size="sm" value={settings.emoji} onChange={(v) => set("emoji", v)} options={EMOJI} />
+              <Segmented size="sm" value={settings.emoji} onChange={(v) => set("emoji", v)} options={EMOJI} ariaLabel="Emoji" />
             </Row>
             <Row label="Call to action">
-              <Segmented size="sm" value={settings.cta} onChange={(v) => set("cta", v)} options={CTAS} />
+              <Segmented size="sm" value={settings.cta} onChange={(v) => set("cta", v)} options={CTAS} ariaLabel="Call to action" />
             </Row>
             {settings.platform !== "linkedin" ? (
               <Row label="X format">
@@ -153,6 +170,7 @@ export function SettingsPanel({
                   size="sm"
                   value={settings.xFormat}
                   onChange={(v) => set("xFormat", v)}
+                  ariaLabel="X format"
                   options={[
                     { value: "single", label: "Single post" },
                     { value: "thread", label: "Thread" },
@@ -164,6 +182,7 @@ export function SettingsPanel({
               <Segmented
                 size="sm"
                 value={String(settings.variations) as "1"}
+                ariaLabel="Variations"
                 onChange={(v) => {
                   const n = Number(v);
                   if (n > p.maxVariations) return openUpgrade(`Up to ${n} variations per platform is part of Pro.`);
@@ -171,10 +190,16 @@ export function SettingsPanel({
                 }}
                 options={["1", "2", "3", "4"].map((n) => ({
                   value: n as "1",
+                  locked: Number(n) > p.maxVariations,
                   label: (
                     <span className="inline-flex items-center gap-1">
                       {n}
-                      {Number(n) > p.maxVariations ? <Lock className="size-2.5 opacity-60" /> : null}
+                      {Number(n) > p.maxVariations ? (
+                        <>
+                          <Lock className="size-2.5 opacity-60" />
+                          <span className="sr-only">(Pro)</span>
+                        </>
+                      ) : null}
                     </span>
                   ),
                 }))}
@@ -185,6 +210,7 @@ export function SettingsPanel({
                 size="sm"
                 value={settings.ownership ?? "mine"}
                 onChange={(v) => set("ownership", v)}
+                ariaLabel="Source is"
                 options={[
                   { value: "mine", label: "My content" },
                   { value: "other", label: "Someone else’s", hint: "Writes commentary that credits the creator" },
@@ -235,9 +261,13 @@ export function SettingsPanel({
   );
 }
 
+function GroupLabel({ children }: { children: React.ReactNode }) {
+  return <p className="mb-1.5 text-[13px] font-medium text-ink-soft">{children}</p>;
+}
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
       <span className="text-[13px] font-medium text-ink-soft">{label}</span>
       {children}
     </div>
@@ -275,7 +305,7 @@ function PerformanceToggle({
                   }`}
             </p>
             {!available ? (
-              <Link href="/app/performance" className="mt-1 inline-block text-[12px] font-medium text-primary hover:underline">
+              <Link href="/app/performance" className="-mb-1 inline-flex min-h-8 items-center text-[12px] font-medium text-primary hover:underline">
                 Track a post →
               </Link>
             ) : null}
@@ -283,7 +313,7 @@ function PerformanceToggle({
         </div>
         {available ? (
           allowed ? (
-            <Switch checked={value} onChange={onChange} />
+            <Switch checked={value} onChange={onChange} ariaLabel="Learn from my results" />
           ) : (
             <Button size="sm" variant="soft" onClick={onUpgrade}>
               Unlock

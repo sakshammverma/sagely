@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { useUpgrade } from "@/components/app/upgrade";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/primitives";
+import { useToast } from "@/components/ui/toast";
 import { postJson } from "@/lib/api";
 import { buildBrandContext } from "@/lib/brand-context";
 import { buildPerformanceContext } from "@/lib/intelligence";
@@ -21,6 +22,7 @@ import type {
   GenerationResult,
   GenerationSettings,
   SavedCreation,
+  WritingStyle,
 } from "@/lib/types";
 import { useCapabilities } from "@/lib/use-capabilities";
 import { uid } from "@/lib/utils";
@@ -43,6 +45,7 @@ const EMPTY_META: OutputMeta = {
   personalizedBrand: false,
   personalizedPerformance: false,
   performanceSampleSize: 0,
+  settings: null,
 };
 
 export function Studio({
@@ -59,6 +62,7 @@ export function Studio({
   const caps = useCapabilities();
   const profile = useActiveProfile();
   const { open: openUpgrade } = useUpgrade();
+  const toast = useToast();
   const plan = getPlan(ws.plan);
 
   const [source, setSource] = useState<SourceState>(EMPTY_SOURCE);
@@ -80,6 +84,11 @@ export function Studio({
 
   const outputsRef = useRef<HTMLDivElement>(null);
   const booted = useRef(false);
+  const [draftMissing, setDraftMissing] = useState(false);
+
+  // Bumped whenever the source changes, so a slow response for an earlier source is ignored.
+  const version = useRef(0);
+  const [sourceKey, setSourceKey] = useState(0);
 
   /* Personalisation context */
   const perfPosts = useMemo(
@@ -93,18 +102,76 @@ export function Studio({
   // until the user explicitly picks a style.
   const [styleTouched, setStyleTouched] = useState(false);
   const brandDefault = !styleTouched && Boolean(profile?.dna) && canUse(ws.plan, "brandVoiceGeneration");
-  const settings: GenerationSettings = brandDefault ? { ...rawSettings, style: "brand" } : rawSettings;
+  // Show what would really be used: a saved draft can ask for a style or count this plan doesn't include.
+  const canUseStyle = (style: WritingStyle) =>
+    style === "brand"
+      ? Boolean(brandContext) && canUse(ws.plan, "brandVoiceGeneration")
+      : !STYLES.find((s) => s.value === style)?.pro || canUse(ws.plan, "allStyles");
+  const settings: GenerationSettings = {
+    ...rawSettings,
+    style: brandDefault ? "brand" : canUseStyle(rawSettings.style) ? rawSettings.style : "conversational",
+    variations: Math.min(rawSettings.variations, plan.maxVariations),
+  };
   const setSettings = (next: GenerationSettings) => {
     if (next.style !== settings.style) setStyleTouched(true);
     setRawSettings(next);
   };
 
+  /* Autosave inline edits (debounced). */
+  const pendingSave = useRef<{ id: string; result: GenerationResult; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const flushSave = useCallback(() => {
+    const p = pendingSave.current;
+    if (!p) return;
+    clearTimeout(p.timer);
+    pendingSave.current = null;
+    const existing = workspace.get().creations.find((c) => c.id === p.id);
+    if (existing) workspace.saveCreation({ ...existing, result: p.result });
+  }, []);
+  const onEdit = (r: GenerationResult) => {
+    setResult(r);
+    if (!creationId || meta.isSample) return;
+    if (pendingSave.current && pendingSave.current.id !== creationId) flushSave();
+    if (pendingSave.current) clearTimeout(pendingSave.current.timer);
+    pendingSave.current = { id: creationId, result: r, timer: setTimeout(flushSave, 600) };
+  };
+  useEffect(() => {
+    window.addEventListener("pagehide", flushSave);
+    return () => {
+      window.removeEventListener("pagehide", flushSave);
+      flushSave();
+      version.current += 1;
+    };
+  }, [flushSave]);
+
   /* Steps */
+  /** Drops everything tied to the current source, including requests still in flight. */
+  const beginSource = useCallback(() => {
+    version.current += 1;
+    booted.current = true;
+    setSourceKey(version.current);
+    setDraftMissing(false);
+    setSource(EMPTY_SOURCE);
+    setTranscript("");
+    setExtracting(false);
+    setExtractError(null);
+    setAnalysis(null);
+    setAnalysisIsSample(false);
+    setAnalyzing(false);
+    setAnalysisError(null);
+    setResult(null);
+    setMeta(EMPTY_META);
+    setGenerating(false);
+    setGenError(null);
+    setCreationId(null);
+  }, []);
+
   const analyze = useCallback(async (text: string, title: string | null) => {
+    const v = version.current;
     setAnalyzing(true);
     setAnalysisError(null);
     setAnalysisIsSample(false);
     const res = await postJson<{ analysis: ContentAnalysis }>("/api/analyze", { transcript: text, title });
+    if (v !== version.current) return;
     setAnalyzing(false);
     if (res.ok) setAnalysis(res.analysis);
     else setAnalysisError(res.error);
@@ -112,17 +179,15 @@ export function Studio({
 
   const extract = useCallback(
     async (url: string) => {
+      beginSource();
+      const v = version.current;
+      setSource({ ...EMPTY_SOURCE, url });
       setExtracting(true);
-      setExtractError(null);
-      setResult(null);
-      setAnalysis(null);
-      setAnalysisError(null);
-      setCreationId(null);
       const res = await postJson<ExtractOk>("/api/extract", { url });
+      if (v !== version.current) return;
       setExtracting(false);
       if (!res.ok) {
         setExtractError(res.error);
-        setSource((s) => ({ ...s, url }));
         return;
       }
       setSource({
@@ -137,85 +202,87 @@ export function Studio({
       setTranscript(text);
       if (text) analyze(text, res.metadata.title);
     },
-    [analyze],
+    [analyze, beginSource],
   );
 
-  const loadSample = useCallback((key: string) => {
-    const s = getSample(key);
-    setSource({
-      url: s.url,
-      detected: { platform: s.platform, kind: s.platform === "instagram" ? "reel" : "video", id: "sample", normalizedUrl: s.url, supported: true },
-      metadata: { title: s.title, author: s.creator, thumbnailUrl: null, provider: "none" },
-      transcriptStatus: "manual",
-      transcriptMessage: "",
-      sampleKey: s.key,
-    });
-    setTranscript(s.transcript);
-    setAnalysis(s.analysis);
-    setAnalysisIsSample(true);
-    setAnalysisError(null);
-    setResult(s.result);
-    setMeta({ ...EMPTY_META, isSample: true });
-    setCreationId(null);
-    setGenError(null);
-    setExtractError(null);
-  }, []);
+  const loadSample = useCallback(
+    (key: string) => {
+      const s = getSample(key);
+      beginSource();
+      setSource({
+        url: s.url,
+        detected: { platform: s.platform, kind: s.platform === "instagram" ? "reel" : "video", id: "sample", normalizedUrl: s.url, supported: true },
+        metadata: { title: s.title, author: s.creator, thumbnailUrl: null, provider: "none" },
+        transcriptStatus: "manual",
+        transcriptMessage: "",
+        sampleKey: s.key,
+      });
+      setTranscript(s.transcript);
+      setAnalysis(s.analysis);
+      setAnalysisIsSample(true);
+      setResult(s.result);
+      setMeta({ ...EMPTY_META, isSample: true });
+    },
+    [beginSource],
+  );
 
-  const loadCreation = useCallback((c: SavedCreation) => {
-    setSource({
-      url: c.sourceUrl ?? "",
-      detected: c.sourceUrl
-        ? { platform: c.sourcePlatform, kind: "video", id: "saved", normalizedUrl: c.sourceUrl, supported: true }
-        : null,
-      metadata: { title: c.title, author: null, thumbnailUrl: c.thumbnailUrl, provider: "none" },
-      transcriptStatus: "manual",
-      transcriptMessage: "",
-      sampleKey: null,
-    });
-    setTranscript(c.transcript);
-    setAnalysis(c.analysis);
-    setRawSettings({ ...DEFAULT_SETTINGS, ...c.settings });
-    setStyleTouched(true);
-    setResult(c.result);
-    setMeta({ ...EMPTY_META, personalizedBrand: Boolean(c.profileId), personalizedPerformance: c.usedPerformance });
-    setCreationId(c.id);
-  }, []);
+  const loadCreation = useCallback(
+    (c: SavedCreation) => {
+      beginSource();
+      setSource({
+        url: c.sourceUrl ?? "",
+        detected: c.sourceUrl
+          ? { platform: c.sourcePlatform, kind: "video", id: "saved", normalizedUrl: c.sourceUrl, supported: true }
+          : null,
+        metadata: { title: c.title, author: null, thumbnailUrl: c.thumbnailUrl, provider: "none" },
+        transcriptStatus: "manual",
+        transcriptMessage: "",
+        sampleKey: null,
+      });
+      setTranscript(c.transcript);
+      setAnalysis(c.analysis);
+      setRawSettings({ ...DEFAULT_SETTINGS, ...c.settings });
+      setStyleTouched(true);
+      setResult(c.result);
+      setMeta({
+        ...EMPTY_META,
+        personalizedBrand: Boolean(c.profileId),
+        personalizedPerformance: c.usedPerformance,
+        settings: { ...DEFAULT_SETTINGS, ...c.settings },
+      });
+      setCreationId(c.id);
+    },
+    [beginSource],
+  );
 
-  // Boot from query params once the local workspace is available.
+  // Boot from query params once the local workspace is available. A draft from another device
+  // may only arrive with the first sync, so keep looking until something else is started.
+  const savedDraft = fromId ? ws.creations.find((c) => c.id === fromId) : undefined;
   useEffect(() => {
     if (!hydrated || booted.current) return;
     // Deferred one tick: this syncs React state from external inputs (URL + local storage).
     const t = setTimeout(() => {
-      booted.current = true;
       if (sampleKey) loadSample(sampleKey);
       else if (fromId) {
-        const c = workspace.get().creations.find((x) => x.id === fromId);
-        if (c) loadCreation(c);
+        if (savedDraft) loadCreation(savedDraft);
+        else setDraftMissing(true);
       } else if (initialUrl) extract(initialUrl);
+      else booted.current = true;
     }, 0);
     return () => clearTimeout(t);
-  }, [hydrated, sampleKey, fromId, initialUrl, loadSample, loadCreation, extract]);
-
-  const reset = () => {
-    setSource(EMPTY_SOURCE);
-    setTranscript("");
-    setAnalysis(null);
-    setAnalysisError(null);
-    setResult(null);
-    setMeta(EMPTY_META);
-    setCreationId(null);
-    setGenError(null);
-    setExtractError(null);
-  };
+  }, [hydrated, sampleKey, fromId, savedDraft, initialUrl, loadSample, loadCreation, extract]);
 
   const manualTranscript = (text: string, title: string | null) => {
+    // Text pasted while a link is still being fetched replaces that link.
+    const kept = source.detected ? source : EMPTY_SOURCE;
+    beginSource();
     setTranscript(text);
-    setSource((s) => ({
-      ...s,
+    setSource({
+      ...kept,
       transcriptStatus: "manual",
-      metadata: s.metadata ?? { title, author: null, thumbnailUrl: null, provider: "none" },
-    }));
-    analyze(text, title ?? source.metadata?.title ?? null);
+      metadata: kept.metadata ?? { title, author: null, thumbnailUrl: null, provider: "none" },
+    });
+    analyze(text, title ?? kept.metadata?.title ?? null);
   };
 
   /* Generation */
@@ -234,19 +301,25 @@ export function Studio({
     const performance =
       ws.preferences.usePerformanceInsights && canUse(ws.plan, "performanceGeneration") ? perfContext : null;
 
+    const v = version.current;
     setGenerating(true);
     setGenError(null);
-    if (window.innerWidth < 1024) outputsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (window.innerWidth < 1280) outputsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
     const title = source.metadata?.title ?? null;
     const res = await postJson<{ result: GenerationResult; personalized: { brand: boolean; performance: boolean } }>(
       "/api/generate",
       { transcript, title, analysis, settings: effective, brand, performance },
     );
-    setGenerating(false);
+    const current = v === version.current;
+    if (current) setGenerating(false);
 
     if (!res.ok) {
-      setGenError(res.error);
+      if (current) setGenError(res.error);
+      return;
+    }
+    if (!res.result.linkedin.length && !res.result.x.length) {
+      if (current) setGenError({ code: "upstream_error", message: "The AI didn’t return any posts this time. Please retry." });
       return;
     }
 
@@ -271,6 +344,11 @@ export function Studio({
       usedPerformance: res.personalized.performance,
     };
     workspace.saveCreation(creation);
+    if (!current) {
+      // The source changed or the page was left meanwhile: the work is kept, but not put on screen.
+      toast("The posts you were generating are ready in your library", "info");
+      return;
+    }
     setCreationId(id);
     setResult(res.result);
     setMeta({
@@ -278,19 +356,8 @@ export function Studio({
       personalizedBrand: res.personalized.brand,
       personalizedPerformance: res.personalized.performance,
       performanceSampleSize: performance?.sampleSize ?? 0,
+      settings: effective,
     });
-  };
-
-  // Autosave inline edits (debounced).
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onEdit = (r: GenerationResult) => {
-    setResult(r);
-    if (!creationId || meta.isSample) return;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      const existing = workspace.get().creations.find((c) => c.id === creationId);
-      if (existing) workspace.saveCreation({ ...existing, result: r });
-    }, 600);
   };
 
   const ready = transcript.trim().length > 0;
@@ -303,15 +370,31 @@ export function Studio({
         description="Turn one video into platform-native LinkedIn and X posts — in your voice."
         actions={
           <div className="flex items-center gap-2">
-            <span className="hidden text-[12.5px] text-muted sm:inline">Try a sample:</span>
-            {SAMPLES.map((s) => (
-              <Button key={s.key} variant="secondary" size="sm" onClick={() => loadSample(s.key)}>
-                {s.kindLabel.split(" ")[0]}
-              </Button>
-            ))}
+            <span className="text-[12.5px] text-muted">Try a sample:</span>
+            {SAMPLES.map((s) => {
+              const label = s.kindLabel.split(" ")[0];
+              return (
+                <Button
+                  key={s.key}
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Try the ${label} sample`}
+                  onClick={() => loadSample(s.key)}
+                >
+                  {label}
+                </Button>
+              );
+            })}
           </div>
         }
       />
+
+      {draftMissing ? (
+        <div role="status" className="mb-6 rounded-2xl border border-line bg-surface p-4 text-[13px] leading-snug text-ink-soft shadow-soft">
+          <span className="font-medium text-ink">We couldn’t find that draft on this device.</span> It may have been deleted, or
+          saved on another device. <Link href="/app/library" className="font-medium text-primary underline underline-offset-2">Open library</Link>
+        </div>
+      ) : null}
 
       {aiOff ? (
         <div className="mb-6 flex flex-col gap-2 rounded-2xl border border-warn/25 bg-warn-soft/50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -334,14 +417,14 @@ export function Studio({
             {caps?.ai ? ", or generate from this sample’s transcript." : "."}
           </p>
           <div className="flex shrink-0 gap-2">
-            <Button variant="secondary" size="sm" onClick={reset}>
+            <Button variant="secondary" size="sm" onClick={beginSource}>
               Use my own video
             </Button>
           </div>
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:gap-8">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:gap-8">
         <div className="space-y-5">
           <SourcePanel
             source={source}
@@ -350,7 +433,7 @@ export function Studio({
             error={extractError}
             onExtract={extract}
             onManualTranscript={manualTranscript}
-            onReset={reset}
+            onReset={beginSource}
           />
           {ready || analyzing ? (
             <UnderstandingPanel
@@ -369,7 +452,8 @@ export function Studio({
             perfContext={perfContext}
             usePerf={ws.preferences.usePerformanceInsights}
             onUsePerf={workspace.setUsePerformanceInsights}
-            ready={ready && !analyzing}
+            ready={ready}
+            waitingFor={extracting ? "Reading the video first…" : analyzing ? "Understanding your source first…" : null}
             generating={generating}
             remaining={hydrated ? Math.max(0, plan.generationsPerMonth - ws.usage.generations) : plan.generationsPerMonth}
             aiConfigured={caps ? caps.ai : null}
@@ -377,13 +461,13 @@ export function Studio({
             onGenerate={generate}
           />
           <p className="px-1 text-[12px] leading-relaxed text-faint">
-            Drafts save automatically. AI can get facts wrong, so check before you publish. <Link href="/app/library" className="underline-offset-2 hover:underline">Open library</Link>
+            Drafts save automatically. AI can get facts wrong, so check before you publish. <Link href="/app/library" className="underline underline-offset-2 hover:text-ink">Open library</Link>
           </p>
         </div>
 
-        <div ref={outputsRef} className="min-w-0 scroll-mt-20">
+        <div ref={outputsRef} className="@container min-w-0 scroll-mt-20">
           {genError ? (
-            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-danger/20 bg-danger-soft/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div role="alert" className="mb-4 flex flex-col gap-3 rounded-2xl border border-danger/20 bg-danger-soft/50 p-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="flex gap-2.5 text-[13px] leading-snug text-danger">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 {genError.message}
@@ -395,14 +479,18 @@ export function Studio({
               ) : null}
             </div>
           ) : null}
+          <p role="status" className="sr-only">
+            {generating ? "Writing your posts" : result && creationId ? "Your posts are ready" : ""}
+          </p>
           <OutputsPanel
+            key={sourceKey}
             result={result}
             onChange={onEdit}
             meta={meta}
             generating={generating}
             creationId={creationId}
             profileId={meta.personalizedBrand ? (profile?.id ?? null) : null}
-            settings={settings}
+            settings={meta.settings ?? settings}
             analysis={analysis}
             sourceUrl={source.sampleKey ? null : source.detected?.normalizedUrl || null}
             brand={settings.style === "brand" && canUse(ws.plan, "brandVoiceGeneration") ? brandContext : null}

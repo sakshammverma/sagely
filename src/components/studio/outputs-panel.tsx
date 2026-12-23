@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   CalendarPlus,
   Check,
@@ -36,7 +36,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { HooksPanel } from "./hooks-panel";
-import { AutoTextarea, LinkedInEditor, XEditor } from "./post-editors";
+import { LinkedInEditor, XEditor, linkedInText } from "./post-editors";
 import { QuoteCardStudio } from "./quote-card";
 import { ScorePanel } from "./score-panel";
 import { ProcessingSteps } from "./understanding-panel";
@@ -48,6 +48,8 @@ export type OutputMeta = {
   personalizedBrand: boolean;
   personalizedPerformance: boolean;
   performanceSampleSize: number;
+  /** What these posts were generated with; null for samples. */
+  settings: GenerationSettings | null;
 };
 
 export function OutputsPanel({
@@ -88,7 +90,8 @@ export function OutputsPanel({
   const [tab, setTab] = useState<Tab>("linkedin");
   const [liIdx, setLiIdx] = useState(0);
   const [xIdx, setXIdx] = useState(0);
-  const [image, setImage] = useState<string | null>(null);
+  const [lastPlatform, setLastPlatform] = useState<TargetPlatform>("linkedin");
+  const [attachment, setAttachment] = useState<{ resultId: string; url: string } | null>(null);
   const [rated, setRated] = useState<Record<string, "up" | "down">>({});
   const [downFor, setDownFor] = useState<string | null>(null);
   const [approveOffer, setApproveOffer] = useState<string | null>(null);
@@ -102,6 +105,15 @@ export function OutputsPanel({
   const li = result?.linkedin[Math.min(liIdx, (result?.linkedin.length ?? 1) - 1)] ?? null;
   const x = result?.x[Math.min(xIdx, (result?.x.length ?? 1) - 1)] ?? null;
 
+  // The visual belongs to one set of posts, so new posts start without the old card.
+  const resultId = result?.linkedin[0]?.id ?? result?.x[0]?.id ?? "";
+  const image = attachment?.resultId === resultId ? attachment.url : null;
+
+  const showTab = (next: Tab) => {
+    setTab(next);
+    if (next === "linkedin" || next === "x") setLastPlatform(next);
+  };
+
   const report = useMemo(() => {
     if (activeTab === "x" && x) return scoreX(x.posts, settings.cta !== "none");
     if (li) return scoreLinkedIn(li.hook, li.body, li.hashtags, settings.cta !== "none");
@@ -114,13 +126,17 @@ export function OutputsPanel({
   const updateLi = (v: LinkedInVariant) => onChange({ ...result, linkedin: result.linkedin.map((x) => (x.id === v.id ? v : x)) });
   const updateX = (v: XVariant) => onChange({ ...result, x: result.x.map((x) => (x.id === v.id ? v : x)) });
 
-  const liText = (v: LinkedInVariant) =>
-    `${v.hook}\n\n${v.body}${v.hashtags.length ? `\n\n${v.hashtags.map((h) => `#${h}`).join(" ")}` : ""}`;
-  const xText = (v: XVariant) => v.posts.join("\n\n");
+  const xText = (v: XVariant) => v.posts.filter((p) => p.trim()).join("\n\n");
 
-  const currentPlatform: TargetPlatform = activeTab === "x" ? "x" : "linkedin";
-  const currentText = currentPlatform === "x" ? (x ? xText(x) : "") : li ? liText(li) : "";
+  // On the Visual and Hooks tabs this is still the draft last looked at.
+  const wantedPlatform: TargetPlatform = activeTab === "linkedin" || activeTab === "x" ? activeTab : lastPlatform;
+  const currentPlatform: TargetPlatform = wantedPlatform === "x" ? (hasX ? "x" : "linkedin") : hasLi ? "linkedin" : "x";
+  const currentText = currentPlatform === "x" ? (x ? xText(x) : "") : li ? linkedInText(li) : "";
   const currentVariantId = currentPlatform === "x" ? x?.id : li?.id;
+
+  const variantCount = currentPlatform === "x" ? result.x.length : result.linkedin.length;
+  const variantLetter = String.fromCharCode(65 + Math.min(currentPlatform === "x" ? xIdx : liIdx, variantCount - 1));
+  const targetLabel = `${currentPlatform === "x" ? "X" : "LinkedIn"} post${variantCount > 1 ? ` ${variantLetter}` : ""}`;
 
   const copy = async (text: string) => {
     try {
@@ -145,35 +161,46 @@ export function OutputsPanel({
     setRated((r) => ({ ...r, [currentVariantId]: rating }));
     setDownFor(null);
     setApproveOffer(rating === "up" ? currentVariantId : null);
-    toast(rating === "up" ? "Noted — your Brand DNA will lean this way" : "Thanks — we’ll steer away from this");
+    toast(
+      !profileId
+        ? "Thanks — feedback saved"
+        : rating === "up"
+          ? "Noted — your Brand DNA will lean this way"
+          : "Thanks — we’ll steer away from this",
+    );
   };
 
   const applyHook = (hook: string) => {
-    if (activeTab === "x" || (!hasLi && hasX)) {
-      if (x) updateX({ ...x, posts: [hook, ...x.posts.slice(1)] });
-      setTab("x");
+    if (currentPlatform === "x" && x) {
+      // The hook is the first paragraph; keep the rest of the post. A one-paragraph post stays below the new hook.
+      const [first = "", ...rest] = x.posts;
+      const [, ...paragraphs] = first.split(/\n\s*\n/);
+      const kept = paragraphs.length || rest.length ? paragraphs : [first];
+      updateX({ ...x, posts: [[hook, ...kept].filter((p) => p.trim()).join("\n\n"), ...rest] });
     } else if (li) {
       updateLi({ ...li, hook });
-      setTab("linkedin");
     }
+    showTab(currentPlatform);
     toast("Hook applied");
   };
 
   return (
     <div className="animate-fade-up">
       {/* Header: tabs + badges */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Segmented
-          value={activeTab}
-          onChange={setTab}
-          ariaLabel="Output type"
-          options={[
-            { value: "linkedin", label: `LinkedIn${hasLi ? ` · ${result.linkedin.length}` : ""}`, icon: <LinkedInIcon className="size-3.5 text-linkedin" />, disabled: !hasLi },
-            { value: "x", label: `X${hasX ? ` · ${result.x.length}` : ""}`, icon: <XIcon className="size-3 text-x" />, disabled: !hasX },
-            { value: "visual", label: "Visual", icon: <ImageIcon className="size-3.5" /> },
-            { value: "hooks", label: "Hooks", icon: <Zap className="size-3.5" /> },
-          ]}
-        />
+      <div className="mb-4 flex flex-col gap-3 @xl:flex-row @xl:items-center @xl:justify-between">
+        <div className="scrollbar-none -m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto p-1">
+          <Segmented
+            value={activeTab}
+            onChange={showTab}
+            ariaLabel="Output type"
+            options={[
+              { value: "linkedin", label: `LinkedIn${hasLi ? ` · ${result.linkedin.length}` : ""}`, icon: <LinkedInIcon className="size-3.5 text-linkedin" />, disabled: !hasLi, hint: hasLi ? undefined : "No LinkedIn posts in this draft" },
+              { value: "x", label: `X${hasX ? ` · ${result.x.length}` : ""}`, icon: <XIcon className="size-3 text-x" />, disabled: !hasX, hint: hasX ? undefined : "No X posts in this draft" },
+              { value: "visual", label: "Visual", icon: <ImageIcon className="hidden size-3.5 @sm:block" /> },
+              { value: "hooks", label: "Hooks", icon: <Zap className="hidden size-3.5 @sm:block" /> },
+            ]}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {meta.isSample ? <Badge tone="warn" dot>Pre-written sample</Badge> : null}
           {meta.personalizedBrand ? (
@@ -183,7 +210,7 @@ export function OutputsPanel({
           ) : null}
           {meta.personalizedPerformance ? (
             <Badge tone="sage" className="gap-1" title="Patterns from your tracked posts were used as guidance">
-              <LineChart className="size-3" /> Learned from {meta.performanceSampleSize} posts
+              <LineChart className="size-3" /> Learned from {meta.performanceSampleSize ? `${meta.performanceSampleSize} posts` : "your posts"}
             </Badge>
           ) : null}
           {!meta.isSample && creationId ? (
@@ -195,13 +222,13 @@ export function OutputsPanel({
       </div>
 
       {generating ? (
-        <div className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px] text-muted">
+        <div role="status" className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[12.5px] text-muted">
           <span className="size-2 animate-breathe rounded-full bg-primary" /> Writing fresh variations…
         </div>
       ) : null}
 
       {activeTab === "linkedin" || activeTab === "x" ? (
-        <div className={cn("grid gap-5 xl:grid-cols-[minmax(0,1fr)_290px]", generating && "pointer-events-none opacity-60")}>
+        <div inert={generating} className={cn("grid gap-5 @min-[640px]:grid-cols-[minmax(0,1fr)_290px]", generating && "opacity-60")}>
           <div className="min-w-0">
             <VariantPills
               items={(activeTab === "x" ? result.x : result.linkedin).map((v) => v.angle)}
@@ -209,21 +236,21 @@ export function OutputsPanel({
               onChange={(i) => (activeTab === "x" ? setXIdx(i) : setLiIdx(i))}
             />
             {activeTab === "linkedin" && li ? (
-              <LinkedInEditor key={li.id} variant={li} onChange={updateLi} authorName={authorName} image={image} />
+              <LinkedInEditor key={li.id} variant={li} onChange={updateLi} authorName={authorName} image={image} onRemoveImage={() => setAttachment(null)} />
             ) : null}
             {activeTab === "x" && x ? <XEditor key={x.id} variant={x} onChange={updateX} authorName={authorName} /> : null}
 
             {/* Actions */}
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" leading={<Copy className="size-3.5" />} onClick={() => copy(currentText)}>
+              <Button size="sm" leading={<Copy className="size-3.5" />} disabled={!currentText} onClick={() => copy(currentText)}>
                 Copy {currentPlatform === "x" && x && x.posts.length > 1 ? "thread" : "post"}
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
                 leading={<Send className="size-3.5" />}
-                disabled={meta.isSample}
-                title={meta.isSample ? "Generate your own posts to track them" : "Record that you published this and add its metrics"}
+                disabled={meta.isSample || !currentText}
+                title="Record that you published this and add its metrics"
                 onClick={() =>
                   setLogInitial({
                     platform: currentPlatform,
@@ -245,7 +272,7 @@ export function OutputsPanel({
                 size="sm"
                 variant="ghost"
                 leading={<CalendarPlus className="size-3.5" />}
-                disabled={meta.isSample}
+                disabled={meta.isSample || !currentText}
                 onClick={() => setPlanFor({ platform: currentPlatform, text: currentText })}
               >
                 Plan
@@ -263,13 +290,18 @@ export function OutputsPanel({
                 <IconToggle
                   active={currentVariantId ? rated[currentVariantId] === "down" : false}
                   label="Not quite — less like this"
-                  onClick={() => setDownFor(currentVariantId ?? null)}
+                  onClick={() => setDownFor(downFor === currentVariantId ? null : (currentVariantId ?? null))}
                   disabled={meta.isSample}
                 >
                   <ThumbsDown className="size-4" />
                 </IconToggle>
               </div>
             </div>
+            {meta.isSample ? (
+              <p className="mt-2 text-[12px] leading-snug text-muted">
+                Edits to a sample aren’t saved. Generate your own posts to log, plan or rate them.
+              </p>
+            ) : null}
             {approveOffer && approveOffer === currentVariantId ? (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sage/40 bg-accent-soft/60 p-2.5 pl-3.5 animate-fade-in">
                 <span className="flex items-center gap-2 text-[12.5px] text-ink-soft">
@@ -296,7 +328,7 @@ export function OutputsPanel({
                 </div>
               </div>
             ) : null}
-            {downFor ? (
+            {downFor && downFor === currentVariantId ? (
               <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 animate-fade-in">
                 <span className="mr-1 text-[12px] text-muted">What’s off?</span>
                 {["Doesn’t sound like me", "Too generic", "Too long", "Wrong angle", "Too salesy"].map((r) => (
@@ -314,7 +346,7 @@ export function OutputsPanel({
           </div>
 
           {report ? (
-            <div className="xl:sticky xl:top-6 xl:self-start">
+            <div className="@min-[640px]:sticky @min-[640px]:top-6 @min-[640px]:self-start">
               <ScorePanel
                 report={report}
                 canSeeSuggestions={canUse(plan, "scoring")}
@@ -323,24 +355,33 @@ export function OutputsPanel({
             </div>
           ) : null}
         </div>
-      ) : activeTab === "visual" ? (
+      ) : null}
+
+      {/* These two stay mounted so a card in progress and paid-for hooks survive switching tabs. */}
+      <div hidden={activeTab !== "visual"}>
         <QuoteCardStudio
-          key={result.visual?.headline ?? "none"}
+          key={resultId}
           suggestion={result.visual}
           attached={Boolean(image)}
+          canAttach={hasLi}
           onAttach={(url) => {
-            setImage(url);
+            setAttachment(url ? { resultId, url } : null);
             if (url) {
-              setTab("linkedin");
+              showTab("linkedin");
               toast("Visual attached to your LinkedIn post");
             }
           }}
+          onAttachedChange={(url) => setAttachment({ resultId, url })}
           imageGenAvailable={imageGenAvailable}
         />
-      ) : (
+      </div>
+      <div hidden={activeTab !== "hooks"}>
         <HooksPanel
-          post={currentPlatform === "x" ? (x ? xText(x) : "") : li ? liText(li) : x ? xText(x) : ""}
-          platform={hasLi ? "linkedin" : "x"}
+          key={currentVariantId}
+          post={currentText}
+          subject={currentPlatform === "x" ? (x ? xText(x).split(/\n\s*\n/).slice(1).join("\n\n") : "") : (li?.body ?? "")}
+          platform={currentPlatform}
+          target={targetLabel}
           fromVideo={analysis?.hooks ?? []}
           brand={brand}
           performance={performance}
@@ -349,7 +390,7 @@ export function OutputsPanel({
           onUse={applyHook}
           onUpgrade={() => openUpgrade("Generate 8 alternative hooks for every post — on Pro.")}
         />
-      )}
+      </div>
 
       <LogPublishedDialog
         open={Boolean(logInitial)}
@@ -364,21 +405,22 @@ export function OutputsPanel({
 function VariantPills({ items, value, onChange }: { items: string[]; value: number; onChange: (i: number) => void }) {
   if (items.length < 2) return null;
   return (
-    <div className="scrollbar-none mb-3 flex gap-1.5 overflow-x-auto">
+    <div role="group" aria-label="Variation" className="scrollbar-none mb-3 flex gap-1.5 overflow-x-auto sm:flex-wrap">
       {items.map((angle, i) => (
         <button
           key={i}
           type="button"
           onClick={() => onChange(i)}
+          aria-pressed={i === value}
           className={cn(
-            "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition",
+            "inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition",
             i === value ? "border-ink bg-ink text-[#f5f1e8]" : "border-line bg-surface text-ink-soft hover:border-line-strong",
           )}
         >
           <span className={cn("font-mono text-[11px]", i === value ? "text-sage-soft" : "text-faint")}>
             {String.fromCharCode(65 + i)}
           </span>
-          {angle}
+          <span className="truncate">{angle}</span>
         </button>
       ))}
     </div>
@@ -426,6 +468,8 @@ function PlanDialog({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const id = useId();
+  const [error, setError] = useState(false);
   const [when, setWhen] = useState(() => {
     const d = new Date(Date.now() + 24 * 3600 * 1000);
     d.setHours(9, 0, 0, 0);
@@ -438,23 +482,45 @@ function PlanDialog({
       title="Plan this post"
       description="Adds it to your calendar as a reminder. Direct publishing isn’t connected yet, so you’ll post it yourself."
     >
-      <Label htmlFor="plan-when">Date & time</Label>
-      <Input id="plan-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-      <div className="mt-5 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          onClick={() => {
-            if (!target) return;
-            workspace.planPost({ creationId, platform: target.platform, text: target.text, date: new Date(when).toISOString() });
-            toast("Added to your calendar");
-            onClose();
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!target) return;
+          const date = new Date(when);
+          if (Number.isNaN(date.getTime())) {
+            setError(true);
+            return;
+          }
+          workspace.planPost({ creationId, platform: target.platform, text: target.text, date: date.toISOString() });
+          toast("Added to your calendar");
+          onClose();
+        }}
+      >
+        <Label htmlFor={`${id}-when`}>Date & time</Label>
+        <Input
+          id={`${id}-when`}
+          type="datetime-local"
+          value={when}
+          onChange={(e) => {
+            setWhen(e.target.value);
+            setError(false);
           }}
-        >
-          Add to calendar
-        </Button>
-      </div>
+          aria-invalid={error}
+          aria-describedby={error ? `${id}-error` : undefined}
+        />
+        {error ? (
+          <p id={`${id}-error`} role="alert" className="mt-1.5 text-[12.5px] text-danger">
+            Pick a date and time first.
+          </p>
+        ) : null}
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit">Add to calendar</Button>
+        </div>
+      </form>
     </Dialog>
   );
 }
@@ -505,7 +571,7 @@ function GeneratingState({ brand, perf }: { brand: boolean; perf: boolean }) {
   ];
   return (
     <div className="rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-soft sm:p-8">
-      <div className="grid gap-8 md:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="grid gap-8 @xl:grid-cols-[240px_minmax(0,1fr)]">
         <div>
           <p className="mb-4 font-display text-[24px] leading-tight">Writing your posts</p>
           <ProcessingSteps stages={stages} />
@@ -533,5 +599,3 @@ function GeneratingState({ brand, perf }: { brand: boolean; perf: boolean }) {
     </div>
   );
 }
-
-export { AutoTextarea };
