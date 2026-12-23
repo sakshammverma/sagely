@@ -1,10 +1,12 @@
 import { AccordionItem, Reveal } from "@/components/ui/interactive";
+import { BRAND } from "@/lib/brand";
+import { ROOM_ENABLED } from "@/lib/flags";
 import { Section, SectionHeading } from "./section";
 
 const FAQS: { q: string; a: string }[] = [
   {
     q: "Which links are supported?",
-    a: "YouTube videos, Shorts and Instagram Reels. TikTok isn’t supported yet. When an automatic transcript isn’t available for a video, for example if it’s private or captions are disabled, we say so clearly and you can paste the transcript or upload a caption file (.srt, .vtt, .txt) instead. We never pretend a video was processed when it wasn’t.",
+    a: "YouTube videos, Shorts and Instagram Reels. TikTok isn’t supported yet. Public YouTube videos are transcribed for you. Instagram doesn’t share what’s said in a Reel, so for Reels, and for private videos, you paste the transcript or upload a file instead. We never pretend a video was processed when it wasn’t.",
   },
   {
     q: "Is the content AI-generated? Will it sound like me?",
@@ -16,7 +18,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How does pricing work?",
-    a: "The Free plan includes 10 repurposes a month, forever. Pro and Creator add higher limits, Brand DNA, Performance Intelligence and more. Collections, your public profile, weekly recaps, Explore and The Room are free on every plan. Paid plans open with account sign-up; nothing is charged during early access.",
+    a: `The Free plan includes 10 repurposes a month. Pro and Creator add higher limits, Brand DNA, Performance Intelligence and more, and are free to turn on during early access. We don’t take payments yet. Collections, your public profile, weekly recaps${ROOM_ENABLED ? ", Explore and The Room" : " and Explore"} are free on every plan.`,
   },
   {
     q: "Where are the analytics numbers from?",
@@ -24,7 +26,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What happens to my data?",
-    a: "During early access, your drafts, samples and metrics are stored on your device. Content is sent to our AI provider only to generate your posts, and API keys stay on our servers, never in your browser. We don’t use your content to train models.",
+    a: "Without an account, your drafts, samples and metrics stay on your device. When you sign in, they’re also saved to your account so you can use them anywhere, and you can export or delete them in Settings. To write your posts we send the content to AI providers such as Google and Groq. We don’t train models on it ourselves, but some providers may use what they receive to improve their services, so don’t submit anything confidential. The Privacy Policy has the details.",
   },
 ];
 
@@ -39,7 +41,18 @@ export function Faq() {
               Questions, <span className="italic text-wine">answered.</span>
             </>
           }
-          description="Anything else? We read every message."
+          description={
+            <>
+              Anything else?{" "}
+              <a
+                href={`mailto:${BRAND.supportEmail}`}
+                className="font-medium text-ink underline decoration-line-strong underline-offset-4 transition hover:text-primary hover:decoration-primary"
+              >
+                Write to us
+              </a>
+              . We read every message.
+            </>
+          }
         />
         <Reveal delay={100} className="border-t border-line">
           {FAQS.map((f) => (

@@ -17,7 +17,7 @@ const STEPS = [
   },
   {
     icon: PenLine,
-    title: "Generate, customize, publish",
+    title: "Generate, customise, publish",
     body: "Get several platform-native LinkedIn and X variations in your voice. Edit inline, score them, copy, save or plan them.",
     detail: "LinkedIn · X thread · Quote card",
   },
@@ -30,7 +30,7 @@ export function HowItWorks() {
         eyebrow="How it works"
         title={
           <>
-            From video to post in <span className="italic text-primary">under a minute.</span>
+            From video to post in <span className="italic text-wine">under a minute.</span>
           </>
         }
         description="No prompts to write, no settings to wrestle with. Sensible defaults get you to a first draft fast, and the controls are there when you want them."
@@ -46,7 +46,9 @@ export function HowItWorks() {
                   <span className="grid size-11 place-items-center rounded-2xl bg-accent text-primary">
                     <Icon className="size-5" />
                   </span>
-                  <span className="font-display text-[44px] leading-none text-cream-deep">0{i + 1}</span>
+                  <span className="font-display text-[44px] leading-none text-cream-deep" aria-hidden>
+                    0{i + 1}
+                  </span>
                 </div>
                 <h3 className="mt-7 text-[19px] font-semibold tracking-[-0.01em] text-ink">{step.title}</h3>
                 <p className="mt-2.5 text-[14.5px] leading-relaxed text-muted">{step.body}</p>

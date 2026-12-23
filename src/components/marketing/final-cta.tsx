@@ -52,7 +52,6 @@ export function FinalCta() {
 }
 
 export function SiteFooter() {
-  const year = 2026;
   const cols: { title: string; links: { label: string; href: string }[] }[] = [
     {
       title: "Product",
@@ -76,6 +75,8 @@ export function SiteFooter() {
       links: [
         { label: "FAQ", href: "#faq" },
         { label: "Contact", href: `mailto:${BRAND.supportEmail}` },
+        { label: "Privacy", href: "/privacy" },
+        { label: "Terms", href: "/terms" },
       ],
     },
   ];
@@ -108,7 +109,7 @@ export function SiteFooter() {
           </div>
         </div>
         <div className="mt-12 flex flex-col justify-between gap-3 border-t border-line pt-6 text-[12px] text-muted sm:flex-row">
-          <p>© {year} {BRAND.name}. All rights reserved.</p>
+          <p>© {BRAND.name}. All rights reserved.</p>
           <p>Not affiliated with LinkedIn, X, YouTube or Instagram.</p>
         </div>
       </Container>
