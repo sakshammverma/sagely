@@ -6,6 +6,8 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/primitives";
 import { signIn, signUp } from "@/lib/auth-client";
+import { useCapabilities } from "@/lib/use-capabilities";
+import { BRAND } from "@/lib/brand";
 
 /** Only allow same-site relative return paths. */
 export function safeNext(raw: string | null | undefined, fallback = "/app") {
@@ -17,6 +19,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
+  const caps = useCapabilities();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -29,7 +32,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
     setError(null);
     const res =
       mode === "sign-up"
-        ? await signUp.email({ name: name.trim(), email: email.trim(), password })
+        ? await signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: "/app/settings" })
         : await signIn.email({ email: email.trim(), password });
     if (res.error) {
       setBusy(false);
@@ -63,7 +66,23 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-baseline justify-between">
+          <Label htmlFor="password">Password</Label>
+          {mode === "sign-in" && caps ? (
+            caps.email ? (
+              <Link href="/forgot-password" className="text-[12.5px] font-medium text-primary underline-offset-4 hover:underline">
+                Forgot password?
+              </Link>
+            ) : (
+              <a
+                href={`mailto:${BRAND.supportEmail}?subject=${encodeURIComponent("I can't sign in")}`}
+                className="text-[12.5px] font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Can’t sign in?
+              </a>
+            )
+          ) : null}
+        </div>
         <Input
           id="password"
           type="password"
