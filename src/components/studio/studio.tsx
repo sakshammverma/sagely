@@ -318,9 +318,8 @@ export function Studio({
           <p className="flex gap-2.5 text-[13px] leading-snug text-ink-soft">
             <FlaskConical className="mt-0.5 size-4 shrink-0 text-warn" />
             <span>
-              <span className="font-medium text-ink">AI generation isn’t configured on this deployment.</span> You can explore
-              the pre-written samples. Add a free <code className="rounded bg-surface px-1 font-mono text-[12px]">GEMINI_API_KEY</code>{" "}
-              on the server to generate real posts.
+              <span className="font-medium text-ink">AI generation isn’t available right now.</span> You can explore
+              the pre-written samples in the meantime.
             </span>
           </p>
           <Badge tone="warn" className="self-start sm:self-auto">Preview mode</Badge>
@@ -378,7 +377,7 @@ export function Studio({
             onGenerate={generate}
           />
           <p className="px-1 text-[12px] leading-relaxed text-faint">
-            Drafts are saved on this device. <Link href="/app/library" className="underline-offset-2 hover:underline">Open library</Link>
+            Drafts save automatically. AI can get facts wrong, so check before you publish. <Link href="/app/library" className="underline-offset-2 hover:underline">Open library</Link>
           </p>
         </div>
 

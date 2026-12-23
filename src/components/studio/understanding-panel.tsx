@@ -17,36 +17,41 @@ export function ProcessingSteps({ stages = STAGES, active = true }: { stages?: s
     return () => clearInterval(t);
   }, [active, stages.length]);
   return (
-    <ol className="space-y-2.5" aria-live="polite">
-      {stages.map((s, idx) => (
-        <li
-          key={s}
-          className={cn(
-            "flex items-center gap-3 text-[13px] transition-all duration-500",
-            idx < i ? "text-ink-soft" : idx === i ? "text-ink" : "text-faint",
-          )}
-        >
-          <span className="relative grid size-5 place-items-center">
-            {idx < i ? (
-              <span className="grid size-5 place-items-center rounded-full bg-accent text-primary">
-                <svg viewBox="0 0 12 12" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M2.5 6.5l2.2 2L9.5 3.8" />
-                </svg>
-              </span>
-            ) : idx === i ? (
-              <>
-                <span className="absolute size-5 animate-breathe rounded-full bg-accent" />
-                <span className="relative size-2 rounded-full bg-primary" />
-              </>
-            ) : (
-              <span className="size-1.5 rounded-full bg-line-strong" />
+    <>
+      <p role="status" className="sr-only">
+        {stages[i]}…
+      </p>
+      <ol className="space-y-2.5">
+        {stages.map((s, idx) => (
+          <li
+            key={s}
+            className={cn(
+              "flex items-center gap-3 text-[13px] transition-all duration-500",
+              idx < i ? "text-ink-soft" : idx === i ? "text-ink" : "text-faint",
             )}
-          </span>
-          {s}
-          {idx === i ? <span className="text-faint">…</span> : null}
-        </li>
-      ))}
-    </ol>
+          >
+            <span className="relative grid size-5 place-items-center">
+              {idx < i ? (
+                <span className="grid size-5 place-items-center rounded-full bg-accent text-primary">
+                  <svg viewBox="0 0 12 12" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M2.5 6.5l2.2 2L9.5 3.8" />
+                  </svg>
+                </span>
+              ) : idx === i ? (
+                <>
+                  <span className="absolute size-5 animate-breathe rounded-full bg-accent" />
+                  <span className="relative size-2 rounded-full bg-primary" />
+                </>
+              ) : (
+                <span className="size-1.5 rounded-full bg-line-strong" />
+              )}
+            </span>
+            {s}
+            {idx === i ? <span className="text-faint">…</span> : null}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -109,9 +114,12 @@ export function UnderstandingPanel({
 
           <div className="flex flex-wrap gap-1.5">
             <Badge tone="sage" className="gap-1">
-              <Users className="size-3" /> {analysis.targetAudience}
+              <Users className="size-3 shrink-0" />
+              <span className="whitespace-normal">{analysis.targetAudience}</span>
             </Badge>
-            <Badge tone="neutral">{analysis.tone}</Badge>
+            <Badge tone="neutral">
+              <span className="whitespace-normal">{analysis.tone}</span>
+            </Badge>
             <Badge tone="outline" className="capitalize">
               {analysis.sentiment}
             </Badge>
@@ -119,8 +127,8 @@ export function UnderstandingPanel({
 
           <Section icon={<Target className="size-3.5" />} title="Key takeaways">
             <ul className="space-y-1.5">
-              {analysis.keyTakeaways.slice(0, expanded ? undefined : 3).map((t) => (
-                <li key={t} className="flex gap-2 text-[13px] leading-snug text-ink-soft">
+              {analysis.keyTakeaways.slice(0, expanded ? undefined : 3).map((t, i) => (
+                <li key={`${i}-${t}`} className="flex gap-2 text-[13px] leading-snug text-ink-soft">
                   <span className="mt-[7px] size-1 shrink-0 rounded-full bg-sage" />
                   {t}
                 </li>
@@ -133,47 +141,55 @@ export function UnderstandingPanel({
               {analysis.insights.length ? (
                 <Section icon={<Sparkles className="size-3.5" />} title="Insights">
                   <ul className="space-y-1.5">
-                    {analysis.insights.map((t) => (
-                      <li key={t} className="text-[13px] leading-snug text-ink-soft">
+                    {analysis.insights.map((t, i) => (
+                      <li key={`${i}-${t}`} className="text-[13px] leading-snug text-ink-soft">
                         {t}
                       </li>
                     ))}
                   </ul>
                 </Section>
               ) : null}
-              <Section icon={<Quote className="size-3.5" />} title="Quotable lines">
-                <div className="space-y-2">
-                  {analysis.quotes.map((q) => (
-                    <blockquote key={q} className="border-l-2 border-sage/60 pl-3 font-display text-[16px] leading-snug text-ink">
-                      “{q.replace(/^["“]|["”]$/g, "")}”
-                    </blockquote>
-                  ))}
-                </div>
-              </Section>
-              <Section icon={<Sparkles className="size-3.5" />} title="Potential hooks">
-                <ul className="space-y-1.5">
-                  {analysis.hooks.map((h) => (
-                    <li key={h} className="rounded-lg bg-canvas px-3 py-2 text-[13px] text-ink">
-                      {h}
-                    </li>
-                  ))}
-                </ul>
-              </Section>
+              {analysis.quotes.length ? (
+                <Section icon={<Quote className="size-3.5" />} title="Quotable lines">
+                  <div className="space-y-2">
+                    {analysis.quotes.map((q, i) => (
+                      <blockquote key={`${i}-${q}`} className="border-l-2 border-sage/60 pl-3 font-display text-[16px] leading-snug text-ink">
+                        “{q.replace(/^["“]|["”]$/g, "")}”
+                      </blockquote>
+                    ))}
+                  </div>
+                </Section>
+              ) : null}
+              {analysis.hooks.length ? (
+                <Section icon={<Sparkles className="size-3.5" />} title="Potential hooks">
+                  <ul className="space-y-1.5">
+                    {analysis.hooks.map((h, i) => (
+                      <li key={`${i}-${h}`} className="rounded-lg bg-canvas px-3 py-2 text-[13px] text-ink">
+                        {h}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              ) : null}
             </>
           ) : null}
 
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((e) => !e)}
-            className="text-[12.5px] font-medium text-primary hover:underline"
+            className="-my-2 py-2 text-[12.5px] font-medium text-primary hover:underline"
           >
             {expanded ? "Show less" : "Show insights, quotes & hooks"}
           </button>
         </div>
       ) : (
-        <p className="rounded-2xl border border-dashed border-line-strong p-4 text-[13px] text-muted">
-          Add a source and we’ll pull out the topic, takeaways, quotes and hooks before writing anything.
-        </p>
+        <div className="rounded-2xl border border-dashed border-line-strong p-4 text-[13px] text-muted">
+          <p>This draft was saved without a summary. We can pull out the topic, takeaways, quotes and hooks from its transcript.</p>
+          <Button variant="secondary" size="sm" className="mt-3" leading={<Brain className="size-3.5" />} onClick={onRetry}>
+            Read the transcript
+          </Button>
+        </div>
       )}
     </Card>
   );

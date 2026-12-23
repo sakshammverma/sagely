@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Check, FileText, Link2, RotateCcw, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, Textarea, fieldClass } from "@/components/ui/primitives";
+import { Badge, Card, Input, Label, Textarea, fieldClass } from "@/components/ui/primitives";
 import { Segmented } from "@/components/ui/interactive";
 import { SourceIcon, sourceLabel } from "@/components/ui/platform-icons";
 import { captionsToText } from "@/lib/captions";
@@ -14,6 +14,23 @@ import type { ApiErrorBody, DetectedSource, SourceMetadata, TranscriptStatus } f
 import { cn, wordCount } from "@/lib/utils";
 import { SampleThumb } from "./sample-thumb";
 import { SaveReelButton } from "@/components/feed/save-reel-button";
+
+/** What /api/analyze and /api/generate accept. */
+const MIN_WORDS = 15;
+const MIN_CHARS = 40;
+const MAX_CHARS = 120_000;
+
+function checkTranscript(text: string): { ok: boolean; note: string } {
+  const words = wordCount(text);
+  const chars = text.trim().length;
+  if (chars > MAX_CHARS) {
+    return { ok: false, note: `Too long: ${chars.toLocaleString()} of ${MAX_CHARS.toLocaleString()} characters` };
+  }
+  if (words < MIN_WORDS || chars < MIN_CHARS) {
+    return { ok: false, note: words ? `${words} ${words === 1 ? "word" : "words"} · at least ${MIN_WORDS} needed` : `At least ${MIN_WORDS} words` };
+  }
+  return { ok: true, note: `${words.toLocaleString()} words` };
+}
 
 export type SourceState = {
   url: string;
@@ -43,8 +60,24 @@ export function SourcePanel({
 }) {
   const [mode, setMode] = useState<"link" | "text">("link");
   const [url, setUrl] = useState(source.url);
+  const [syncedUrl, setSyncedUrl] = useState(source.url);
+  if (source.url !== syncedUrl) {
+    // A link can arrive from outside the field (?url=…), and starting over clears it.
+    setSyncedUrl(source.url);
+    setUrl(source.url);
+  }
   const live = detectSource(url);
   const hasSource = Boolean(source.detected || source.sampleKey || transcript);
+
+  // Starting over removes the button that was pressed, so hand focus to the empty form.
+  const formRef = useRef<HTMLDivElement>(null);
+  const hadSource = useRef(hasSource);
+  useEffect(() => {
+    if (hadSource.current && !hasSource && !extracting) {
+      formRef.current?.querySelector<HTMLElement>("[data-panel]:not([hidden]) :is(input, textarea):not([type=file])")?.focus();
+    }
+    hadSource.current = hasSource;
+  }, [hasSource, extracting]);
 
   if (hasSource && !extracting) {
     return (
@@ -80,8 +113,10 @@ export function SourcePanel({
         />
       </div>
 
-      {mode === "link" ? (
+      <div ref={formRef}>
         <form
+          data-panel
+          hidden={mode !== "link"}
           onSubmit={(e) => {
             e.preventDefault();
             if (url.trim()) onExtract(url.trim());
@@ -94,6 +129,7 @@ export function SourcePanel({
             <input
               value={url}
               onChange={(e) => setUrl(e.target.value)}
+              readOnly={extracting}
               placeholder="Paste a YouTube or Instagram link"
               className={cn(fieldClass, "h-12 pl-10 pr-3 text-[14.5px]")}
               inputMode="url"
@@ -102,7 +138,7 @@ export function SourcePanel({
               aria-label="Video URL"
             />
           </div>
-          <div className="mt-2 min-h-5 text-[12.5px]">
+          <div role="status" className="mt-2 min-h-5 text-[12.5px]">
             {live ? (
               live.supported ? (
                 <span className="inline-flex items-center gap-1.5 text-primary">
@@ -130,17 +166,24 @@ export function SourcePanel({
           >
             {extracting ? "Reading the video…" : "Fetch video"}
           </Button>
+          {extracting ? (
+            <p role="status" className="mt-2 text-center text-[12.5px] text-muted">
+              Transcribing usually takes under a minute. Long videos take longer.
+            </p>
+          ) : null}
         </form>
-      ) : (
-        <ManualText onSubmit={(t, title) => onManualTranscript(t, title)} />
-      )}
+        {/* Stays mounted so switching to Link and back keeps pasted text. */}
+        <div data-panel hidden={mode !== "text"}>
+          <ManualText onSubmit={(t, title) => onManualTranscript(t, title)} />
+        </div>
+      </div>
     </Card>
   );
 }
 
 function ErrorNote({ error }: { error: ApiErrorBody }) {
   return (
-    <div className="mt-2 flex gap-2.5 rounded-xl border border-danger/20 bg-danger-soft/60 p-3 text-[13px] leading-snug text-danger">
+    <div role="alert" className="mt-2 flex gap-2.5 rounded-xl border border-danger/20 bg-danger-soft/60 p-3 text-[13px] leading-snug text-danger">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <span>{error.message}</span>
     </div>
@@ -151,14 +194,21 @@ function SourceCard({ source, transcript, onReset }: { source: SourceState; tran
   const m = source.metadata;
   const d = source.detected;
   const status = source.transcriptStatus;
+  const [brokenThumb, setBrokenThumb] = useState<string | null>(null);
   return (
     <div className="flex gap-4 p-4 sm:p-5">
       <div className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-xl border border-line bg-cream sm:w-40">
         {source.sampleKey ? (
           <SampleThumb sampleKey={source.sampleKey} />
-        ) : m?.thumbnailUrl ? (
+        ) : m?.thumbnailUrl && m.thumbnailUrl !== brokenThumb ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={m.thumbnailUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
+          <img
+            src={m.thumbnailUrl}
+            alt=""
+            className="size-full object-cover"
+            referrerPolicy="no-referrer"
+            onError={() => setBrokenThumb(m.thumbnailUrl)}
+          />
         ) : (
           <div className="grid size-full place-items-center">
             {d ? <SourceIcon platform={d.platform} className="size-6 opacity-60" /> : <FileText className="size-6 text-faint" />}
@@ -192,12 +242,15 @@ function SourceCard({ source, transcript, onReset }: { source: SourceState; tran
         </p>
         {m?.author ? <p className="mt-0.5 truncate text-[12.5px] text-muted">{m.author}</p> : null}
         {d && m?.provider === "none" && d.platform === "instagram" && !source.sampleKey ? (
-          <p className="mt-0.5 text-[11.5px] text-faint">Instagram previews need Meta oEmbed access (not configured)</p>
+          <p className="mt-0.5 text-[11.5px] text-faint">Instagram doesn’t share a preview for this Reel</p>
         ) : null}
         {d?.supported && d.id && !source.sampleKey && source.url ? (
           <div className="mt-2">
             <SaveReelButton url={source.url} />
           </div>
+        ) : null}
+        {transcript && status === "available" && source.transcriptMessage ? (
+          <p className="mt-2 text-[12px] leading-snug text-muted">{source.transcriptMessage}</p>
         ) : null}
         <div className="mt-2 text-[12px]">
           {transcript ? (
@@ -226,8 +279,10 @@ function TranscriptFallback({
   message: string;
   onSubmit: (t: string) => void;
 }) {
+  const id = useId();
   const [text, setText] = useState("");
   const file = useTranscriptFile(setText);
+  const check = checkTranscript(text);
 
   return (
     <div className="border-t border-line bg-canvas/50 p-4 sm:p-5">
@@ -241,70 +296,88 @@ function TranscriptFallback({
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
+        readOnly={file.busy}
         rows={6}
         className="mt-3 text-[13.5px]"
         placeholder="Paste the transcript or what’s said in the video…"
+        aria-label="Transcript"
+        aria-describedby={`${id}-note`}
       />
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+      <p id={`${id}-note`} className="mt-1.5 text-[12px] text-muted">{check.note}</p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           {file.input}
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={file.busy}
-            disabled={file.busy}
-            leading={<Upload className="size-3.5" />}
-            onClick={file.pick}
-            className={file.status?.tone === "error" ? "text-warn" : undefined}
-          >
-            {file.status?.text ?? (file.audio ? "Upload audio, video or captions" : "Upload .srt, .vtt or .txt")}
+          <Button variant="ghost" size="sm" loading={file.busy} leading={<Upload className="size-3.5" />} onClick={file.pick}>
+            {file.audio ? "Upload audio, video or captions" : "Upload .srt, .vtt or .txt"}
           </Button>
         </div>
-        <Button size="sm" disabled={wordCount(text) < 15} onClick={() => onSubmit(text.trim())}>
+        <Button size="sm" disabled={!check.ok || file.busy} onClick={() => onSubmit(text.trim())}>
           Use transcript
         </Button>
       </div>
+      <FileStatus status={file.status} />
     </div>
   );
 }
 
 function ManualText({ onSubmit }: { onSubmit: (t: string, title: string | null) => void }) {
+  const id = useId();
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
   const file = useTranscriptFile(setText);
-  const words = wordCount(text);
+  const check = checkTranscript(text);
   return (
     <div>
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="Title (optional)"
-        className={cn(fieldClass, "mb-2 h-10")}
-      />
+      <Label htmlFor={`${id}-title`}>Title (optional)</Label>
+      <Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} autoComplete="off" />
+      <Label htmlFor={`${id}-text`} className="mt-3">
+        Text
+      </Label>
       <Textarea
+        id={`${id}-text`}
         value={text}
         onChange={(e) => setText(e.target.value)}
+        readOnly={file.busy}
         rows={8}
         placeholder="Paste a transcript, a talk, a podcast segment or your notes…"
         className="text-[13.5px]"
+        aria-describedby={`${id}-note`}
       />
-      <div className="mt-2 flex items-center justify-between text-[12px] text-muted">
-        <span>{words ? `${words.toLocaleString()} words` : "At least ~15 words"}</span>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-[12px] text-muted">
+        <span id={`${id}-note`}>{check.note}</span>
         {file.input}
         <button
           type="button"
           disabled={file.busy}
-          className={cn("inline-flex items-center gap-1 hover:text-ink disabled:opacity-60", file.status?.tone === "error" && "text-warn")}
+          className="inline-flex min-h-8 items-center gap-1 hover:text-ink disabled:opacity-60"
           onClick={file.pick}
         >
-          <Upload className="size-3.5" />{" "}
-          {file.status?.text ?? (file.audio ? "Upload audio, video or file" : "Upload file")}
+          <Upload className="size-3.5" /> {file.audio ? "Upload audio, video or file" : "Upload .srt, .vtt or .txt"}
         </button>
       </div>
-      <Button size="lg" className="mt-3 w-full" disabled={words < 15} onClick={() => onSubmit(text.trim(), title.trim() || null)}>
+      <FileStatus status={file.status} />
+      <Button
+        size="lg"
+        className="mt-3 w-full"
+        disabled={!check.ok || file.busy}
+        onClick={() => onSubmit(text.trim(), title.trim() || null)}
+      >
         Use this text
       </Button>
     </div>
+  );
+}
+
+type FileState = { text: string; tone: "info" | "error" } | null;
+
+function FileStatus({ status }: { status: FileState }) {
+  return (
+    <p
+      role="status"
+      className={cn("break-words text-[12px] leading-snug", status && "mt-1.5", status?.tone === "error" ? "text-danger" : "text-muted")}
+    >
+      {status?.text}
+    </p>
   );
 }
 
@@ -314,12 +387,20 @@ const TEXT_ACCEPT = ".txt,.srt,.vtt,text/plain,text/vtt";
  * File picker shared by both transcript inputs: caption/text files are read
  * locally; audio and video are transcribed with Whisper when configured.
  */
-function useTranscriptFile(onText: (text: string) => void) {
+function useTranscriptFile(setText: (update: (current: string) => string) => void) {
   const caps = useCapabilities();
   const audio = caps?.audioTranscription ?? false;
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ text: string; tone: "info" | "error" } | null>(null);
+  const [status, setStatus] = useState<FileState>(null);
+  const lastFileText = useRef("");
+
+  /** A new file replaces the previous file's text, but is added after anything typed by hand. */
+  function insert(text: string) {
+    const previous = lastFileText.current;
+    lastFileText.current = text;
+    setText((current) => (current.trim() && current !== previous ? `${current.trimEnd()}\n\n${text}` : text));
+  }
 
   async function onFile(f: File) {
     if (isMediaFile(f)) {
@@ -333,7 +414,7 @@ function useTranscriptFile(onText: (text: string) => void) {
         const text = await transcribeMediaFile(f, (done, total) =>
           setStatus({ text: `Transcribing… ${Math.round((done / total) * 100)}%`, tone: "info" }),
         );
-        onText(text);
+        insert(text);
         setStatus({ text: `Transcribed ${f.name}`, tone: "info" });
       } catch (err) {
         setStatus({ text: err instanceof TranscribeError ? err.message : "Transcription failed. Please retry.", tone: "error" });
@@ -342,12 +423,25 @@ function useTranscriptFile(onText: (text: string) => void) {
       }
       return;
     }
+    if (!/\.(txt|srt|vtt|md)$/i.test(f.name) && !f.type.startsWith("text/")) {
+      setStatus({ text: "That file type isn’t supported. Use a .txt, .srt or .vtt file.", tone: "error" });
+      return;
+    }
     if (f.size > 2_000_000) {
       setStatus({ text: "File too large (max 2 MB)", tone: "error" });
       return;
     }
-    setStatus({ text: f.name, tone: "info" });
-    onText(captionsToText(await f.text()));
+    try {
+      const text = captionsToText(await f.text());
+      if (!text) {
+        setStatus({ text: `No text found in ${f.name}`, tone: "error" });
+        return;
+      }
+      insert(text);
+      setStatus({ text: `Added ${f.name}`, tone: "info" });
+    } catch {
+      setStatus({ text: `Couldn’t read ${f.name}. Please try again.`, tone: "error" });
+    }
   }
 
   const input = (

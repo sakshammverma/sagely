@@ -26,7 +26,7 @@ export function ScorePanel({
     <div className="rounded-2xl border border-line bg-surface p-4 shadow-soft sm:p-5">
       <div className="flex items-center gap-4">
         <div className="relative size-[68px] shrink-0">
-          <svg viewBox="0 0 64 64" className="size-full -rotate-90">
+          <svg viewBox="0 0 64 64" className="size-full -rotate-90" aria-hidden>
             <circle cx="32" cy="32" r={r} fill="none" stroke="#efe9dc" strokeWidth="6" />
             <circle
               cx="32"
@@ -42,7 +42,10 @@ export function ScorePanel({
             />
           </svg>
           <span className={cn("absolute inset-0 grid place-items-center text-[19px] font-semibold tabular-nums", tone(report.overall))}>
-            {report.overall}
+            <span>
+              {report.overall}
+              <span className="sr-only"> out of 100</span>
+            </span>
           </span>
         </div>
         <div>
@@ -59,7 +62,10 @@ export function ScorePanel({
         {report.dimensions.map((d) => (
           <li key={d.key}>
             <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-              <span className="font-medium text-ink-soft">{d.label}</span>
+              <span className="shrink-0 font-medium text-ink-soft">
+                {d.label}
+                <span className="sr-only">: {d.score} out of 100.</span>
+              </span>
               <span className="truncate text-[11.5px] text-muted">{d.note}</span>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-cream">
@@ -88,7 +94,7 @@ export function ScorePanel({
               onClick={onUpgrade}
               className="relative block w-full overflow-hidden rounded-xl bg-canvas px-3 py-3 text-left"
             >
-              <span className="block select-none text-[12.5px] leading-snug text-ink-soft blur-[3px]">
+              <span aria-hidden className="block select-none text-[12.5px] leading-snug text-ink-soft blur-[3px]">
                 {report.suggestions[0]}
               </span>
               <span className="absolute inset-0 flex items-center justify-center gap-1.5 text-[12.5px] font-medium text-primary">
