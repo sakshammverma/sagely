@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/primitives";
-import { signIn, signUp } from "@/lib/auth-client";
+import { signIn, signUp, unreachable, useSession } from "@/lib/auth-client";
 import { useCapabilities } from "@/lib/use-capabilities";
 import { BRAND } from "@/lib/brand";
 
@@ -26,14 +26,27 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Already signed in (an old tab, or "Upgrade" from the home page): carry on to where they were going.
+  const signedIn = Boolean(useSession().data?.user);
+  useEffect(() => {
+    if (signedIn) router.replace(next);
+  }, [signedIn, next, router]);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const missing =
+      mode === "sign-up" && !name.trim() ? "Enter your name."
+      : !email.trim() ? "Enter your email address."
+      : !password ? "Enter your password."
+      : mode === "sign-up" && password.length < 8 ? "Use at least 8 characters for your password."
+      : null;
+    if (missing) return setError(missing);
     setBusy(true);
     setError(null);
     const res =
       mode === "sign-up"
-        ? await signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: "/app/settings" })
-        : await signIn.email({ email: email.trim(), password });
+        ? await signUp.email({ name: name.trim(), email: email.trim(), password, callbackURL: "/app/settings" }).catch(unreachable)
+        : await signIn.email({ email: email.trim(), password }).catch(unreachable);
     if (res.error) {
       setBusy(false);
       setError(friendly(res.error.message, res.error.status, mode));
@@ -70,13 +83,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           <Label htmlFor="password">Password</Label>
           {mode === "sign-in" && caps ? (
             caps.email ? (
-              <Link href="/forgot-password" className="text-[12.5px] font-medium text-primary underline-offset-4 hover:underline">
+              <Link href="/forgot-password" className="-my-1 py-1 text-[12.5px] font-medium text-primary underline-offset-4 hover:underline">
                 Forgot password?
               </Link>
             ) : (
               <a
                 href={`mailto:${BRAND.supportEmail}?subject=${encodeURIComponent("I can't sign in")}`}
-                className="text-[12.5px] font-medium text-primary underline-offset-4 hover:underline"
+                className="-my-1 py-1 text-[12.5px] font-medium text-primary underline-offset-4 hover:underline"
               >
                 Can’t sign in?
               </a>
