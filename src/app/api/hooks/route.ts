@@ -3,6 +3,7 @@ import { generateStructured } from "@/server/ai/client";
 import { brandVoiceBlock, performanceBlock } from "@/server/ai/context-blocks";
 import { HOOKS_SYSTEM } from "@/server/ai/prompts";
 import { BrandContextSchema, PerformanceContextSchema } from "@/server/ai/schemas";
+import { guardUsage } from "@/server/ai/guard";
 import { handle, readJson } from "@/server/http";
 
 export const maxDuration = 120;
@@ -29,6 +30,7 @@ const Output = z.object({
 export async function POST(req: Request) {
   return handle(async () => {
     const body = await readJson(req, Body);
+    await guardUsage(req, "text");
     const parts: string[] = [];
     if (body.brand) parts.push(brandVoiceBlock(body.brand));
     if (body.performance) parts.push(performanceBlock(body.performance));

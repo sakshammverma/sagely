@@ -3,7 +3,11 @@ import { detectSource, describeSource } from "@/lib/platforms";
 import type { ExtractResponse } from "@/lib/types";
 import { fetchMetadata } from "@/server/extract/metadata";
 import { getTranscript } from "@/server/extract/transcript";
+import { guardUsage } from "@/server/ai/guard";
 import { ApiError, handle, readJson } from "@/server/http";
+
+/** Transcribing a long video can take a couple of minutes. */
+export const maxDuration = 300;
 
 const Body = z.object({ url: z.string().min(1).max(2048) });
 
@@ -11,6 +15,7 @@ const Body = z.object({ url: z.string().min(1).max(2048) });
 export async function POST(req: Request) {
   return handle(async () => {
     const { url } = await readJson(req, Body);
+    await guardUsage(req, "fetch");
     const source = detectSource(url);
 
     if (!source) throw new ApiError("invalid_url", "That doesn’t look like a valid link. Paste the full URL of the video.");
@@ -33,7 +38,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const [metadata, transcript] = await Promise.all([fetchMetadata(source), getTranscript(source)]);
+    // Metadata first: private or removed videos stop here instead of using transcript quota.
+    const metadata = await fetchMetadata(source);
+    const transcript = await getTranscript(source, () => guardUsage(req, "video"));
     const body: ExtractResponse = { ok: true, source, metadata, transcript };
     return Response.json(body);
   });

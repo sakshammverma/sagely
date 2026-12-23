@@ -1,4 +1,5 @@
 import { transcribeAudioChunk } from "@/server/extract/transcribe-audio";
+import { guardUsage } from "@/server/ai/guard";
 import { ApiError, handle } from "@/server/http";
 
 export const maxDuration = 120;
@@ -11,6 +12,7 @@ export async function POST(req: Request) {
   return handle(async () => {
     const length = Number(req.headers.get("content-length") ?? 0);
     if (length > MAX_CHUNK_BYTES + 64 * 1024) throw new ApiError("invalid_request", "Audio chunk is too large.");
+    await guardUsage(req, "audio");
 
     let form: FormData;
     try {

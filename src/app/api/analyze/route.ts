@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import { generateStructured } from "@/server/ai/client";
 import { ANALYZE_SYSTEM } from "@/server/ai/prompts";
+import { guardUsage } from "@/server/ai/guard";
 import { handle, readJson } from "@/server/http";
 
 export const maxDuration = 120;
@@ -26,6 +27,7 @@ const Analysis = z.object({
 export async function POST(req: Request) {
   return handle(async () => {
     const { transcript, title } = await readJson(req, Body);
+    await guardUsage(req, "text");
     const analysis = await generateStructured({
       task: "analyze",
       schema: Analysis,

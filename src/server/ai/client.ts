@@ -2,6 +2,7 @@ import "server-only";
 import type * as z from "zod/v4";
 import { aiProviderOrder } from "../config";
 import { ApiError } from "../http";
+import { geminiAllowedHere } from "../region";
 import { ProviderError, callProvider, expandTargets, type Effort, type ProviderTarget } from "./providers";
 
 /**
@@ -35,11 +36,16 @@ const DEFAULT_COOLDOWN_MS: Partial<Record<ProviderError["kind"], number>> = {
 const key = (t: ProviderTarget) => `${t.provider}:${t.model}`;
 
 export async function generateStructured<S extends z.ZodType>(req: StructuredRequest<S>): Promise<z.infer<S>> {
-  const targets = expandTargets(aiProviderOrder());
+  const configured = aiProviderOrder();
+  const order = configured.includes("gemini") && !(await geminiAllowedHere()) ? configured.filter((p) => p !== "gemini") : configured;
+  if (configured.length > 0 && order.length === 0) {
+    throw new ApiError("not_configured", "AI generation isn’t available in your country yet.");
+  }
+  const targets = expandTargets(order);
   if (targets.length === 0) {
     throw new ApiError(
       "not_configured",
-      "AI generation isn’t configured on this deployment yet. Add a free GEMINI_API_KEY (or GROQ_API_KEY) to the server environment.",
+      "AI generation isn’t configured on this deployment yet. Please check back soon.",
     );
   }
 
@@ -108,11 +114,11 @@ function toApiError(errors: ProviderError[]): ApiError {
   if (kinds.size === 1 && kinds.has("rate_limited")) {
     return new ApiError(
       "rate_limited",
-      "Today’s free AI quota is used up on every configured provider. Try again in a little while, or add another free provider key (see .env.example).",
+      "We’ve hit today’s AI capacity. Try again in a little while.",
     );
   }
   if (kinds.size === 1 && kinds.has("auth")) {
-    return new ApiError("not_configured", "The AI provider rejected the server’s credentials. Check the API keys in your environment.");
+    return new ApiError("not_configured", "AI generation is temporarily unavailable. We’re on it.");
   }
   if (kinds.has("refused")) {
     return new ApiError("refused", "The AI declined to process this content. Try different source material.");
@@ -124,7 +130,7 @@ function toApiError(errors: ProviderError[]): ApiError {
     return new ApiError("upstream_error", "The AI returned an unexpected format. Please try again.");
   }
   if (kinds.has("rate_limited")) {
-    return new ApiError("rate_limited", "The free AI providers are busy right now. Please retry in a minute.");
+    return new ApiError("rate_limited", "The AI is busy right now. Please retry in a minute.");
   }
   return new ApiError("upstream_error", "Couldn’t reach the AI provider. Check your connection and retry.");
 }

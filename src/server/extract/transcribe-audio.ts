@@ -9,7 +9,7 @@ import { ApiError } from "../http";
  */
 export async function transcribeAudioChunk(file: Blob, prompt?: string): Promise<string> {
   if (!isAudioTranscriptionConfigured()) {
-    throw new ApiError("not_configured", "Audio transcription isn’t configured. Add a free GROQ_API_KEY to the server environment.");
+    throw new ApiError("not_configured", "Audio transcription isn’t available yet. Paste the transcript instead.");
   }
 
   const form = new FormData();
@@ -34,10 +34,11 @@ export async function transcribeAudioChunk(file: Blob, prompt?: string): Promise
   }
 
   if (res.status === 429) {
-    throw new ApiError("rate_limited", "The free transcription quota is used up for now. Try again later, or paste the transcript.");
+    throw new ApiError("rate_limited", "We’ve hit today’s transcription capacity. Try again later, or paste the transcript.");
   }
   if (res.status === 401 || res.status === 403) {
-    throw new ApiError("not_configured", "The transcription service rejected the server’s credentials. Check GROQ_API_KEY.");
+    console.error("[transcribe] Groq rejected GROQ_API_KEY");
+    throw new ApiError("not_configured", "Transcription is temporarily unavailable. Paste the transcript instead.");
   }
   if (!res.ok) {
     console.error("[transcribe] provider status", res.status, (await res.text().catch(() => "")).slice(0, 300));
