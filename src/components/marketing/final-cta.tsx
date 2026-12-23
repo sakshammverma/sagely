@@ -4,6 +4,7 @@ import { Reveal } from "@/components/ui/interactive";
 import { SagelyMark } from "@/components/ui/platform-icons";
 import { BRAND } from "@/lib/brand";
 import { Container } from "./section";
+import { SectionLink } from "./section-link";
 
 export function FinalCta() {
   return (
@@ -36,18 +37,37 @@ export function FinalCta() {
                   Repurpose my content
                   <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
                 </Link>
-                <a
-                  href="#demo"
+                <SectionLink
+                  section="demo"
                   className="inline-flex h-12 items-center rounded-2xl px-5 text-[15px] font-medium text-[#efe9dc] transition hover:bg-white/10"
                 >
                   Try the demo
-                </a>
+                </SectionLink>
               </div>
             </div>
           </div>
         </Reveal>
       </Container>
     </section>
+  );
+}
+
+function FooterLink({ href, label }: { href: string; label: string }) {
+  const className = "inline-block py-1 text-[13.5px] text-ink-soft transition hover:text-primary";
+  if (href.startsWith("#"))
+    return (
+      <SectionLink section={href.slice(1)} className={className}>
+        {label}
+      </SectionLink>
+    );
+  return href.startsWith("/") ? (
+    <Link href={href} className={className}>
+      {label}
+    </Link>
+  ) : (
+    <a href={href} className={className}>
+      {label}
+    </a>
   );
 }
 
@@ -67,7 +87,7 @@ export function SiteFooter() {
       links: [
         { label: "Create a post", href: "/app/create" },
         { label: "Dashboard", href: "/app" },
-        { label: "Content library", href: "/app/library" },
+        { label: "Post library", href: "/app/library" },
       ],
     },
     {
@@ -95,12 +115,10 @@ export function SiteFooter() {
             {cols.map((c) => (
               <div key={c.title}>
                 <p className="text-[12px] font-medium uppercase tracking-[0.12em] text-faint">{c.title}</p>
-                <ul className="mt-3 space-y-2">
+                <ul className="mt-2">
                   {c.links.map((l) => (
                     <li key={l.label}>
-                      <a href={l.href} className="text-[13.5px] text-ink-soft transition hover:text-primary">
-                        {l.label}
-                      </a>
+                      <FooterLink {...l} />
                     </li>
                   ))}
                 </ul>

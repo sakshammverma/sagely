@@ -39,7 +39,7 @@ const SECONDARY: Feature[] = [
   { icon: Magnet, title: "Viral hook generator", body: "5–10 alternative openings for every post, in different patterns." },
   { icon: Gauge, title: "Content scoring", body: "Hook, readability, structure and fit scores with concrete fixes." },
   { icon: ImageIcon, title: "Quote cards & visuals", body: "On-brand visuals built from the post’s strongest line. AI imagery coming soon." },
-  { icon: Library, title: "Content library", body: "Every source, transcript and draft saved, tagged and searchable." },
+  { icon: Library, title: "Post library", body: "Every source, transcript and draft saved, tagged and searchable." },
   { icon: BarChart3, title: "Performance analytics", body: "See which hooks, topics and formats your audience responds to." },
   { icon: CalendarDays, title: "Calendar & scheduling", body: "Plan your week today. Direct publishing to LinkedIn and X is on the way.", soon: true },
 ];
@@ -51,7 +51,7 @@ export function Features() {
         eyebrow="Features"
         title={
           <>
-            Everything between <span className="italic text-primary">“great video”</span> and “posted”.
+            Everything between <span className="italic text-wine">“great video”</span> and “posted”.
           </>
         }
       />

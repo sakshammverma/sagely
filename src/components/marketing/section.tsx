@@ -17,7 +17,7 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className={cn("scroll-mt-20 py-20 sm:py-28", className)}>
+    <section id={id} tabIndex={id ? -1 : undefined} className={cn("scroll-mt-20 py-20 outline-none sm:py-28", className)}>
       <Container>{children}</Container>
     </section>
   );

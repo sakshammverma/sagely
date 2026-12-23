@@ -19,7 +19,7 @@ export function SampleThumb({
     <div
       className={cn(
         "relative overflow-hidden rounded-xl",
-        vertical ? "aspect-[4/5]" : "aspect-video",
+        size === "sm" ? "aspect-[16/10]" : vertical ? "aspect-[4/5]" : "aspect-video",
         className,
       )}
       style={{ background: sample.thumb.bg, color: sample.thumb.fg }}
@@ -33,18 +33,24 @@ export function SampleThumb({
         }}
       />
       <div className="absolute -right-6 -top-10 size-36 rounded-full opacity-20" style={{ background: sample.thumb.fg }} />
-      <div className={cn("absolute inset-x-0 bottom-0 p-3.5", size === "sm" && "p-2.5")}>
+      <div className={cn("absolute inset-x-0 bottom-0", size === "sm" ? "p-2.5" : "p-3.5")}>
         <p
           className={cn(
             "font-display leading-[1.02] tracking-tight",
-            size === "sm" ? "text-[17px]" : "text-[24px] sm:text-[26px]",
+            size === "sm" ? "text-[15px] sm:text-[17px]" : "text-[24px] sm:text-[26px]",
           )}
         >
           {sample.thumb.caption}
         </p>
       </div>
-      <div className="absolute left-1/2 top-[42%] grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-ink shadow-lift">
-        <Play className="ml-0.5 size-4 fill-current" />
+      {/* Kept clear of the caption, which can take two lines. */}
+      <div
+        className={cn(
+          "absolute grid place-items-center rounded-full bg-white/85 text-ink shadow-lift",
+          size === "sm" ? "left-2.5 top-2.5 size-6" : "left-1/2 top-[30%] size-10 -translate-x-1/2 -translate-y-1/2",
+        )}
+      >
+        <Play className={size === "sm" ? "ml-px size-3 fill-current" : "ml-0.5 size-4 fill-current"} />
       </div>
       <span className="absolute right-2.5 top-2.5 rounded-md bg-black/45 px-1.5 py-0.5 font-mono text-[10.5px] text-white">
         {sample.duration}
@@ -117,7 +123,7 @@ export function LinkedInCard({
         ) : null}
       </div>
       {footer ? (
-        <div className="flex items-center justify-around border-t border-line px-2 py-2 text-[11.5px] font-medium text-muted">
+        <div className="flex flex-wrap items-center justify-around gap-x-2 gap-y-1 border-t border-line px-2 py-2 text-[11.5px] font-medium text-muted" aria-hidden>
           <span className="flex items-center gap-1.5"><ThumbsUp className="size-3.5" />Like</span>
           <span className="flex items-center gap-1.5"><MessageCircle className="size-3.5" />Comment</span>
           <span className="flex items-center gap-1.5"><Repeat2 className="size-3.5" />Repost</span>
