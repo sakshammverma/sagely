@@ -1,4 +1,5 @@
 import "server-only";
+import { emailEnabled } from "./email";
 
 /**
  * Server-side configuration. Secrets are read from environment variables
@@ -72,11 +73,12 @@ export function isAudioTranscriptionConfigured(): boolean {
 }
 
 /**
- * Transcript extraction is pluggable. No provider ships enabled: you must
- * plug in a service you are licensed to use (see src/server/extract/transcript.ts).
+ * Where transcripts come from: a service you plug in (any platform), or Gemini,
+ * which reads public YouTube links itself (see src/server/extract/transcript.ts).
  */
-export function transcriptProvider(): "http" | null {
-  return process.env.TRANSCRIPT_PROVIDER_URL ? "http" : null;
+export function transcriptProvider(): "http" | "gemini" | null {
+  if (process.env.TRANSCRIPT_PROVIDER_URL) return "http";
+  return GEMINI_API_KEY ? "gemini" : null;
 }
 
 export function isInstagramOEmbedConfigured(): boolean {
@@ -103,6 +105,8 @@ export type Capabilities = {
   linkedin: boolean;
   x: boolean;
   imageGeneration: boolean;
+  /** Password reset and address verification emails can be sent. */
+  email: boolean;
 };
 
 export function getCapabilities(): Capabilities {
@@ -114,6 +118,7 @@ export function getCapabilities(): Capabilities {
     linkedin: isLinkedInConfigured(),
     x: isXConfigured(),
     imageGeneration: isImageGenConfigured(),
+    email: emailEnabled(),
   };
 }
 

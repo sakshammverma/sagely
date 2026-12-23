@@ -3,11 +3,9 @@
 /**
  * Local-first workspace store.
  *
- * Until authentication + a database land, everything the user creates is
- * persisted in localStorage on their device. The shape deliberately mirrors
- * the relational schema in /db/schema.sql (one array per table, foreign keys
- * by id) and the action API mirrors what a server repository will expose, so
- * swapping to fetch() calls later is mechanical.
+ * Everything the user creates in the studio is persisted in localStorage, so it
+ * works signed out and offline. When someone is signed in, lib/workspace-sync.ts
+ * backs it up to their account and merges changes from other devices.
  */
 
 import { useSyncExternalStore } from "react";
@@ -57,7 +55,8 @@ export type WorkspaceState = {
   preferences: { usePerformanceInsights: boolean };
 };
 
-const KEY = "sagely.workspace.v2";
+export const WORKSPACE_KEY = "sagely.workspace.v2";
+const KEY = WORKSPACE_KEY;
 
 function currentMonth() {
   const d = new Date();
@@ -82,20 +81,24 @@ const EMPTY: WorkspaceState = {
 let cache: WorkspaceState | null = null;
 const listeners = new Set<() => void>();
 
+/** Fills gaps in stored or synced data so older copies keep working. */
+export function normalizeWorkspace(parsed: Partial<WorkspaceState>): WorkspaceState {
+  return {
+    ...EMPTY,
+    ...parsed,
+    preferences: { ...EMPTY.preferences, ...(parsed.preferences ?? {}) },
+    // "agency" was renamed to "creator".
+    plan: (parsed.plan as string) === "agency" ? "creator" : (parsed.plan ?? EMPTY.plan),
+    version: 2,
+  };
+}
+
 function read(): WorkspaceState {
   if (cache) return cache;
   if (typeof window === "undefined") return EMPTY;
   try {
     const raw = window.localStorage.getItem(KEY);
-    const parsed = raw ? (JSON.parse(raw) as Partial<WorkspaceState>) : {};
-    cache = {
-      ...EMPTY,
-      ...parsed,
-      preferences: { ...EMPTY.preferences, ...(parsed.preferences ?? {}) },
-      // "agency" was renamed to "creator".
-      plan: (parsed.plan as string) === "agency" ? "creator" : (parsed.plan ?? EMPTY.plan),
-      version: 2,
-    };
+    cache = normalizeWorkspace(raw ? (JSON.parse(raw) as Partial<WorkspaceState>) : {});
   } catch {
     cache = { ...EMPTY };
   }
@@ -168,6 +171,9 @@ function patchProfile(s: WorkspaceState, id: string, fn: (p: BrandProfile) => Br
 
 export const workspace = {
   get: read,
+  subscribe,
+  /** Swap in a merged copy (sync only). */
+  replace: write,
 
   /* Creations (generated_posts) */
   saveCreation(c: SavedCreation) {

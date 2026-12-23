@@ -8,6 +8,8 @@
  * "soon" until accounts carry a server-side plan that can actually enforce them.
  */
 
+import { ROOM_ENABLED } from "./flags";
+
 export type PlanId = "free" | "pro" | "creator";
 
 export type PlanFeature = { label: string; soon?: boolean };
@@ -60,7 +62,7 @@ export const PLANS: Plan[] = [
       { label: "Quote card visuals" },
       { label: "Collections, My Feed & public profile" },
       { label: "Weekly recap cards & Explore" },
-      { label: "The Room (18+, verified)" },
+      ...(ROOM_ENABLED ? [{ label: "The Room (18+, verified)" }] : []),
     ],
   },
   {
