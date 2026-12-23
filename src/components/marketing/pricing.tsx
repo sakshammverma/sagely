@@ -18,7 +18,7 @@ export function Pricing() {
         eyebrow="Pricing"
         title={
           <>
-            Start free. <span className="italic text-primary">Grow into it.</span>
+            Start free. <span className="italic text-wine">Grow into it.</span>
           </>
         }
         description="The free plan is a real plan, not a trial. Upgrade when Sagely is part of your weekly routine."
@@ -51,7 +51,7 @@ export function Pricing() {
                 )}
               >
                 {dark ? (
-                  <span className="absolute right-6 top-6 rounded-full bg-[#dce6d8] px-2.5 py-0.5 text-[11px] font-semibold text-primary-deep">
+                  <span className="absolute right-6 top-6 rounded-full bg-wine px-2.5 py-0.5 text-[11px] font-semibold text-[#fbfaf5] ring-1 ring-wine-rose/30">
                     Most popular
                   </span>
                 ) : null}
@@ -65,7 +65,7 @@ export function Pricing() {
                 </div>
 
                 <LinkButton
-                  href={p.id === "free" ? "/app/create" : "/app/settings"}
+                  href={p.id === "free" ? "/app/create" : "/sign-up?next=/app/settings"}
                   variant={dark ? "secondary" : p.id === "free" ? "primary" : "secondary"}
                   size="lg"
                   className={cn("mt-7 w-full", dark && "border-transparent")}
@@ -93,7 +93,7 @@ export function Pricing() {
       </div>
 
       <p className="mt-10 text-center text-[12.5px] text-muted">
-        Prices in USD. Paid plans open with account sign-up; nothing is charged during early access.
+        Prices in USD, for after early access. Until then every plan is free to turn on in Settings and we don’t take payments.
       </p>
     </Section>
   );
