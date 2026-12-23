@@ -86,18 +86,20 @@ export function groupByDay(logs: FeedLogDTO[]) {
   return [...map.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1));
 }
 
-export function LogRow({ log, onRemove }: { log: FeedLogDTO; onRemove?: () => void }) {
+export function LogRow({ log, onRemove, removing }: { log: FeedLogDTO; onRemove?: () => void; removing?: boolean }) {
   const r = log.reel;
   const cat = categoryMeta(r.category);
   const vertical = r.kind === "reel" || r.kind === "short";
   return (
-    <li className="group flex gap-3 rounded-2xl border border-line bg-surface p-2.5 pr-3 shadow-soft">
+    <li aria-busy={removing || undefined} className={cn("group flex gap-3 rounded-2xl border border-line bg-surface p-2.5 pr-3 shadow-soft", removing && "opacity-60")}>
+      {/* Repeats the title link, so it is left out of the tab order and the accessibility tree. */}
       <a
         href={r.url}
         target="_blank"
         rel="noopener noreferrer"
         className={cn("relative shrink-0 overflow-hidden rounded-xl bg-cream", vertical ? "aspect-[4/5] w-14" : "aspect-video w-24")}
-        aria-label={`Open original: ${r.title ?? "saved post"}`}
+        tabIndex={-1}
+        aria-hidden
       >
         <ReelThumb reel={r} />
       </a>
@@ -115,17 +117,18 @@ export function LogRow({ log, onRemove }: { log: FeedLogDTO; onRemove?: () => vo
             {new Date(log.loggedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
           </span>
         </p>
-        <a href={r.url} target="_blank" rel="noopener noreferrer" className="mt-0.5 line-clamp-1 text-[13.5px] font-medium text-ink hover:underline">
-          {r.title ?? "Untitled save"}
+        <a href={r.url} target="_blank" rel="noopener noreferrer" className="block py-1 text-[13.5px] font-medium leading-snug text-ink hover:underline">
+          <span className="line-clamp-2 break-words sm:line-clamp-1">{r.title ?? "Untitled save"}</span>
         </a>
-        {log.reaction || r.note ? <p className="line-clamp-1 text-[12.5px] text-ink-soft">“{log.reaction || r.note}”</p> : null}
+        {log.reaction || r.note ? <p className="line-clamp-2 break-words text-[12.5px] text-ink-soft">“{log.reaction || r.note}”</p> : null}
       </div>
       {onRemove ? (
         <button
           type="button"
           onClick={onRemove}
-          className="grid size-8 shrink-0 place-items-center self-center rounded-lg text-faint opacity-100 transition hover:bg-cream hover:text-ink sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
-          aria-label="Remove from this day’s log (keeps the save)"
+          disabled={removing}
+          className="grid size-8 shrink-0 place-items-center self-center rounded-lg text-faint transition hover:bg-cream hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 pointer-fine:opacity-0"
+          aria-label={`Remove ${r.title ?? "this save"} from this day’s log (keeps the save)`}
           title="Remove from log (keeps the save)"
         >
           <X className="size-4" />
@@ -170,10 +173,10 @@ export function MonthCalendar({
     <div>
       <div className="mb-3 flex items-center justify-between">
         <div>
-          <p className="text-[15px] font-semibold text-ink">{label}</p>
-          <p className="text-[12px] text-muted">
-            {monthTotal} log{monthTotal === 1 ? "" : "s"} this month
+          <p className="text-[15px] font-semibold text-ink" aria-live="polite">
+            {label}
           </p>
+          <p className="text-[12px] text-muted">{stats ? `${monthTotal} log${monthTotal === 1 ? "" : "s"} this month` : "Log counts haven’t loaded yet"}</p>
         </div>
         <div className="flex gap-1">
           <button type="button" onClick={() => shift(-1)} className="grid size-9 place-items-center rounded-xl border border-line bg-surface hover:bg-cream" aria-label="Previous month">
@@ -209,7 +212,7 @@ export function MonthCalendar({
               disabled={future}
               onClick={() => onSelect(d)}
               aria-pressed={selected === d}
-              aria-label={`${dayLabel(d, today)}: ${n} log${n === 1 ? "" : "s"}`}
+              aria-label={stats ? `${dayLabel(d, today)}: ${n} log${n === 1 ? "" : "s"}` : dayLabel(d, today)}
               className={cn(
                 "relative grid aspect-square place-items-center rounded-xl text-[12.5px] tabular-nums transition",
                 future && "opacity-35",
@@ -243,7 +246,7 @@ export function MonthCalendar({
 export function TopCategories({ stats }: { stats: FeedStatsDTO | null }) {
   return (
     <Card className="p-5">
-      <h3 className="text-[15px] font-semibold text-ink">What you save</h3>
+      <h2 className="text-[15px] font-semibold text-ink">What you save</h2>
       <p className="mt-0.5 text-[12.5px] text-muted">From the categories you chose — nothing inferred.</p>
       {!stats ? (
         <div className="mt-4 space-y-2">
@@ -307,7 +310,7 @@ export function CollectionsNudge() {
           <FolderHeart className="size-5" />
         </span>
         <div>
-          <h3 className="text-[14.5px] font-semibold text-ink">Organise into collections</h3>
+          <h2 className="text-[14.5px] font-semibold text-ink">Organise into collections</h2>
           <p className="mt-1 text-[12.5px] leading-relaxed text-muted">Group saves into themes and choose which ones the world can see.</p>
           <LinkButton href="/app/collections" size="sm" variant="secondary" className="mt-3">
             Set up collections

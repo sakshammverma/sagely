@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { BookmarkPlus } from "lucide-react";
 import { useMe } from "@/components/app/me";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/interactive";
+import { LoadError } from "@/components/ui/load-error";
 import { useToast } from "@/components/ui/toast";
-import { useCollections } from "./client";
+import { useCollections, useReturnFocus } from "./client";
 import { SaveComposer } from "./save-composer";
 
 const cls =
@@ -37,19 +39,36 @@ export function SaveReelButton({ url }: { url: string }) {
 
 function SaveDialog({ url, onClose }: { url: string; onClose: () => void }) {
   const toast = useToast();
-  const { collections } = useCollections(true);
+  const { collections, error, refresh } = useCollections(true);
+  const [dirty, setDirty] = useState(false);
+  const [asking, setAsking] = useState(false);
+  useReturnFocus();
+  const requestClose = () => (dirty ? setAsking(true) : onClose());
   return (
-    <Dialog open onClose={onClose} size="lg" title="Save to My Feed" description="We save the link and your notes — never the video.">
-      <SaveComposer
-        bare
-        initialUrl={url}
-        collections={collections ?? []}
-        onCancel={onClose}
-        onSaved={(r) => {
-          toast(r.existed ? "Updated — it was already in your feed" : "Saved to My Feed");
-          onClose();
-        }}
+    <>
+      <Dialog open={!asking} onClose={requestClose} size="lg" title="Save to My Feed" description="We save the link and your notes — never the video.">
+        {error && !collections ? <LoadError className="mb-4" title="Couldn’t load your collections" message={error} onRetry={refresh} /> : null}
+        <SaveComposer
+          bare
+          initialUrl={url}
+          collections={collections}
+          onDirtyChange={setDirty}
+          onCancel={requestClose}
+          onSaved={(r) => {
+            toast(r.existed ? "Updated — it was already in your feed" : "Saved to My Feed");
+            onClose();
+          }}
+        />
+      </Dialog>
+      <ConfirmDialog
+        open={asking}
+        title="Discard this save?"
+        description="The link hasn’t been saved and what you added will be lost."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={onClose}
+        onClose={() => setAsking(false)}
       />
-    </Dialog>
+    </>
   );
 }

@@ -10,6 +10,7 @@ import { SignedOutPrompt } from "@/components/feed/feed-parts";
 import { useCollections } from "@/components/feed/client";
 import type { CollectionDTO } from "@/components/feed/types";
 import { Button, LinkButton } from "@/components/ui/button";
+import { LoadError } from "@/components/ui/load-error";
 import { Card } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { postJson } from "@/lib/api";
@@ -19,18 +20,34 @@ import { CollectionCover } from "./cover";
 import { CollectionFormDialog } from "./collection-form";
 import { VisibilityBadge } from "./visibility";
 
+const DESCRIPTION = "Group your saved reels into themes. Everything starts private — you choose what to share.";
+
+function TilesSkeleton() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={i} className="skeleton h-64 rounded-3xl" />
+      ))}
+    </div>
+  );
+}
+
 export function CollectionsView() {
   const me = useMe();
-  if (me.loading) {
+  const [attempt, setAttempt] = useState(0);
+  if (me.loading || !me.data) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
-        {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="skeleton h-64 rounded-3xl" />
-        ))}
-      </div>
+      <>
+        <PageHeader title="Collections" description={DESCRIPTION} />
+        {me.loading ? (
+          <TilesSkeleton />
+        ) : (
+          <LoadError title="Couldn’t check your account" message="Check your connection and try again." onRetry={me.refresh} />
+        )}
+      </>
     );
   }
-  if (!me.data?.user) {
+  if (!me.data.user) {
     return (
       <>
         <PageHeader title="Collections" description="Group your saved reels into themes — private, unlisted or public." />
@@ -42,10 +59,11 @@ export function CollectionsView() {
       </>
     );
   }
-  return <SignedInCollections />;
+  return <SignedInCollections key={attempt} onRetry={() => setAttempt((n) => n + 1)} />;
 }
 
-function SignedInCollections() {
+/** Retrying remounts, so the skeletons show again while it loads. */
+function SignedInCollections({ onRetry }: { onRetry: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const { collections, error, refresh } = useCollections(true);
@@ -55,7 +73,7 @@ function SignedInCollections() {
     <>
       <PageHeader
         title="Collections"
-        description="Group your saved reels into themes. Everything starts private — you choose what to share."
+        description={DESCRIPTION}
         actions={
           <>
             <LinkButton href="/app/feed" variant="secondary">
@@ -68,14 +86,10 @@ function SignedInCollections() {
         }
       />
 
-      {error ? <p className="rounded-xl border border-danger/20 bg-danger-soft/60 px-3 py-2 text-[13px] text-danger">{error}</p> : null}
-
-      {collections === null ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 3 }, (_, i) => (
-            <div key={i} className="skeleton h-64 rounded-3xl" />
-          ))}
-        </div>
+      {error ? (
+        <LoadError title="Couldn’t load your collections" message={error} onRetry={onRetry} />
+      ) : collections === null ? (
+        <TilesSkeleton />
       ) : collections.length === 0 ? (
         <SuggestedOnboarding onCreated={refresh} onCustom={() => setCreating(true)} />
       ) : (
@@ -149,8 +163,11 @@ function SuggestedOnboarding({ onCreated, onCustom }: { onCreated: () => void; o
   async function create() {
     setBusy(true);
     const r = await postJson<{ collections: CollectionDTO[] }>("/api/collections/suggested", { names: picked });
-    setBusy(false);
-    if (!r.ok) return toast(r.error.message, "error");
+    if (!r.ok) {
+      setBusy(false);
+      return toast(r.error.message, "error");
+    }
+    // Stay busy until the new list replaces this card, so nothing is created twice.
     toast(`${r.collections.length} collection${r.collections.length === 1 ? "" : "s"} created`);
     onCreated();
   }

@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarPlus, Eye, EyeOff, FolderPlus, ImageIcon, Pencil, Sparkles, Trash2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Badge, Input, Label, Textarea } from "@/components/ui/primitives";
 import { Dialog, Switch } from "@/components/ui/interactive";
 import { useToast } from "@/components/ui/toast";
 import { ReelCard } from "@/components/social/reel-card";
 import type { FeedCategoryKey } from "@/lib/feed-categories";
-import { logToToday, patchBookmark, removeBookmark } from "./client";
-import { CategoryPicker, CollectionPicker, TagInput } from "./fields";
+import { logToToday, patchBookmark, removeBookmark, useReturnFocus } from "./client";
+import { CategoryPicker, CharsLeft, CollectionPicker, GroupLabel, TagInput } from "./fields";
 import { OverflowMenu, type MenuItem } from "./menu";
 import type { CollectionDTO, OwnerBookmarkDTO } from "./types";
 
@@ -28,7 +29,7 @@ export function BookmarkCard({
   footer,
 }: {
   bookmark: OwnerBookmarkDTO;
-  collections: CollectionDTO[];
+  collections: CollectionDTO[] | null;
   onChange: (b: OwnerBookmarkDTO) => void;
   onRemoved: (id: string) => void;
   onLogged?: () => void;
@@ -40,16 +41,23 @@ export function BookmarkCard({
   const [editing, setEditing] = useState<null | "details" | "collections">(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
 
   async function toggleHidden() {
+    if (pending.current) return;
+    pending.current = true;
     const res = await patchBookmark(bookmark.bookmarkId, { hidden: !bookmark.hidden });
+    pending.current = false;
     if (!res.ok) return toast(res.error.message, "error");
     onChange(res.bookmark);
     toast(res.bookmark.hidden ? "Hidden from public pages" : "Visible in your public collections again");
   }
 
   async function log() {
+    if (pending.current) return;
+    pending.current = true;
     const res = await logToToday(bookmark.bookmarkId);
+    pending.current = false;
     if (!res.ok) return toast(res.error.message, "error");
     toast("Logged to today");
     onLogged?.();
@@ -83,7 +91,7 @@ export function BookmarkCard({
     { label: "Remove from feed", icon: <Trash2 />, danger: true, onSelect: () => setConfirmRemove(true) },
   ];
 
-  const inCollections = collections.filter((c) => bookmark.collectionIds.includes(c.id));
+  const inCollections = (collections ?? []).filter((c) => bookmark.collectionIds.includes(c.id));
 
   return (
     <>
@@ -100,15 +108,15 @@ export function BookmarkCard({
                   </Badge>
                 ) : null}
                 {inCollections.slice(0, 3).map((c) => (
-                  <Badge key={c.id} tone="outline">
-                    {c.name}
+                  <Badge key={c.id} tone="outline" className="max-w-full">
+                    <span className="truncate">{c.name}</span>
                   </Badge>
                 ))}
                 {inCollections.length > 3 ? <Badge tone="outline">+{inCollections.length - 3}</Badge> : null}
               </div>
             ) : null}
             {!bookmark.metadataAvailable && !bookmark.customTitle ? (
-              <button type="button" onClick={() => setEditing("details")} className="inline-flex items-center gap-1 text-[12px] font-medium text-sage hover:underline">
+              <button type="button" onClick={() => setEditing("details")} className="-my-1.5 inline-flex min-h-8 items-center gap-1 text-[12px] font-medium text-sage hover:underline">
                 <ImageIcon className="size-3.5" /> Add a title
               </button>
             ) : null}
@@ -156,7 +164,7 @@ export function EditBookmarkDialog({
   onSaved,
 }: {
   bookmark: OwnerBookmarkDTO;
-  collections: CollectionDTO[];
+  collections: CollectionDTO[] | null;
   focus: "details" | "collections";
   onClose: () => void;
   onSaved: (b: OwnerBookmarkDTO) => void;
@@ -169,6 +177,20 @@ export function EditBookmarkDialog({
   const [hidden, setHidden] = useState(bookmark.hidden);
   const [collectionIds, setCollectionIds] = useState(bookmark.collectionIds);
   const [saving, setSaving] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const uid = useId();
+  useReturnFocus();
+
+  const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const dirty =
+    customTitle !== (bookmark.customTitle ?? "") ||
+    note !== bookmark.note ||
+    category !== bookmark.category ||
+    hidden !== bookmark.hidden ||
+    !sameList(tags, bookmark.tags) ||
+    !sameList(collectionIds, bookmark.collectionIds);
+  const requestClose = () => (dirty ? setAsking(true) : onClose());
+  const noCollections = focus === "collections" && collections?.length === 0;
 
   async function save() {
     setSaving(true);
@@ -186,63 +208,79 @@ export function EditBookmarkDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} size="lg" title={focus === "collections" ? "Collections" : "Edit save"}>
-      <div className="space-y-5">
-        {focus === "collections" ? (
-          <div>
-            <p className="mb-2 text-[13px] text-muted">Pick every collection this reel belongs in.</p>
-            <CollectionPicker collections={collections} value={collectionIds} onChange={setCollectionIds} />
-          </div>
-        ) : (
-          <>
+    <>
+      <Dialog open={!asking} onClose={requestClose} size="lg" title={focus === "collections" ? "Collections" : "Edit save"}>
+        <div className="space-y-5">
+          {focus === "collections" ? (
             <div>
-              <Label htmlFor="edit-title">Title</Label>
-              <Input
-                id="edit-title"
-                value={customTitle}
-                maxLength={140}
-                onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder={bookmark.sourceTitle ?? "Add a title you’ll recognise"}
-              />
-              {bookmark.sourceTitle ? <p className="mt-1 text-[12px] text-muted">Leave empty to use the original title.</p> : null}
-            </div>
-            <div>
-              <Label>Category</Label>
-              <CategoryPicker value={category} onChange={setCategory} />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="edit-note">Note</Label>
-                <Textarea id="edit-note" rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-              </div>
-              <div className="space-y-4">
-                <div>
-                  <Label>Tags</Label>
-                  <TagInput value={tags} onChange={setTags} />
-                </div>
-                <Switch
-                  checked={hidden}
-                  onChange={setHidden}
-                  label="Hide from public"
-                  description="Never shown on your profile or shared pages, even inside a public collection."
-                />
-              </div>
-            </div>
-            <div>
-              <Label>Collections</Label>
+              <p className="mb-2 text-[13px] text-muted">Pick every collection this reel belongs in.</p>
               <CollectionPicker collections={collections} value={collectionIds} onChange={setCollectionIds} />
             </div>
-          </>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} leading={<X className="size-4" />}>
-            Cancel
-          </Button>
-          <Button loading={saving} onClick={save}>
-            Save changes
-          </Button>
+          ) : (
+            <>
+              <div>
+                <Label htmlFor={`${uid}-title`}>Title</Label>
+                <Input
+                  id={`${uid}-title`}
+                  value={customTitle}
+                  maxLength={140}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder={bookmark.sourceTitle ?? "Add a title you’ll recognise"}
+                />
+                {bookmark.sourceTitle ? <p className="mt-1 text-[12px] text-muted">Leave empty to use the original title.</p> : null}
+              </div>
+              <div>
+                <GroupLabel>Category</GroupLabel>
+                <CategoryPicker value={category} onChange={setCategory} />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor={`${uid}-note`}>Note</Label>
+                  <Textarea id={`${uid}-note`} rows={4} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+                  <CharsLeft value={note} max={1000} />
+                </div>
+                <div className="space-y-4">
+                  <div>
+                    <Label htmlFor={`${uid}-tags`}>Tags</Label>
+                    <TagInput id={`${uid}-tags`} value={tags} onChange={setTags} />
+                  </div>
+                  <Switch
+                    checked={hidden}
+                    onChange={setHidden}
+                    label="Hide from public"
+                    description="Never shown on your profile or shared pages, even inside a public collection."
+                  />
+                </div>
+              </div>
+              <div>
+                <GroupLabel id={`${uid}-collections`}>Collections</GroupLabel>
+                <CollectionPicker labelledBy={`${uid}-collections`} collections={collections} value={collectionIds} onChange={setCollectionIds} />
+              </div>
+            </>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={requestClose} leading={<X className="size-4" />}>
+              Cancel
+            </Button>
+            {noCollections ? (
+              <LinkButton href="/app/collections">Create a collection</LinkButton>
+            ) : (
+              <Button loading={saving} onClick={save}>
+                Save changes
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
-    </Dialog>
+      </Dialog>
+      <ConfirmDialog
+        open={asking}
+        title="Discard your changes?"
+        description="What you changed on this save will be lost."
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        onConfirm={onClose}
+        onClose={() => setAsking(false)}
+      />
+    </>
   );
 }
