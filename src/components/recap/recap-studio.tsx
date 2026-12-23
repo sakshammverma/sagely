@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CalendarRange,
   Check,
@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Globe2,
+  Loader2,
   Lock,
   RefreshCw,
   Share2,
@@ -19,12 +20,15 @@ import {
 import { PageHeader } from "@/components/app/page-header";
 import { useMe } from "@/components/app/me";
 import { Button, LinkButton } from "@/components/ui/button";
-import { Badge, Card, EmptyState } from "@/components/ui/primitives";
-import { Segmented, Switch } from "@/components/ui/interactive";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { LoadError } from "@/components/ui/load-error";
+import { Badge, Card, EmptyState, fieldClass } from "@/components/ui/primitives";
+import { Segmented, Switch, onRadioKeyDown } from "@/components/ui/interactive";
 import { useToast } from "@/components/ui/toast";
 import { ReelThumb } from "@/components/social/reel-card";
 import { getJson, postJson, requestJson } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { CardImage } from "./card-image";
 import {
   CARD_LABELS,
   THEMES,
@@ -46,7 +50,15 @@ function tzOffset() {
 export function RecapStudio() {
   const me = useMe();
   if (me.loading) return <StudioSkeleton />;
-  if (!me.data?.user) {
+  if (!me.data) {
+    return (
+      <>
+        <Header />
+        <LoadError title="Couldn’t check your account" message="Check your connection and try again." onRetry={me.refresh} />
+      </>
+    );
+  }
+  if (!me.data.user) {
     return (
       <>
         <Header />
@@ -76,10 +88,23 @@ function Header() {
 
 function StudioSkeleton() {
   return (
+    <>
+      <Header />
+      <div className="skeleton mb-6 h-9 w-28 rounded-full" />
+      <WorkspaceSkeleton />
+    </>
+  );
+}
+
+function WorkspaceSkeleton() {
+  return (
     <div className="space-y-6" aria-busy="true">
-      <div className="skeleton h-11 w-64 rounded-xl" />
-      <div className="skeleton h-10 w-96 max-w-full rounded-xl" />
-      <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="skeleton h-28 rounded-3xl" />
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="skeleton h-[520px] rounded-3xl" />
         <div className="skeleton h-[520px] rounded-3xl" />
       </div>
@@ -92,78 +117,74 @@ function SignedInStudio() {
   const [list, setList] = useState<RecapListResponse | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [week, setWeek] = useState<string | null>(null);
-  const [payload, setPayload] = useState<Payload | null>(null);
-  const [loadingRecap, setLoadingRecap] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [emptyMessage, setEmptyMessage] = useState<string | null>(null);
-
-  const loadList = useCallback(async () => {
-    const res = await getJson<RecapListResponse>(`/api/recaps?tz=${tzOffset()}`);
-    if (!res.ok) {
-      setListError(res.error.message);
-      return null;
-    }
-    setList(res);
-    return res;
-  }, []);
+  // Keyed by recap id, so an answer for one week can't replace the week being viewed.
+  const [payloads, setPayloads] = useState<Record<string, Payload>>({});
+  const [recapError, setRecapError] = useState<{ id: string; message: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [generatingWeek, setGeneratingWeek] = useState<string | null>(null);
+  const [emptyNote, setEmptyNote] = useState<{ week: string; message: string } | null>(null);
 
   useEffect(() => {
-    let alive = true;
-    getJson<RecapListResponse>(`/api/recaps?tz=${tzOffset()}`).then((res) => {
-      if (!alive) return;
+    const ctrl = new AbortController();
+    getJson<RecapListResponse>(`/api/recaps?tz=${tzOffset()}`, ctrl.signal).then((res) => {
+      if (ctrl.signal.aborted) return;
       if (!res.ok) return setListError(res.error.message);
       setList(res);
+      setListError(null);
       setWeek((w) => w ?? res.currentWeek);
     });
-    return () => {
-      alive = false;
-    };
-  }, []);
+    return () => ctrl.abort();
+  }, [attempt]);
 
   const existing = useMemo(() => list?.recaps.find((r) => r.weekStart === week) ?? null, [list, week]);
   const activity = useMemo(() => list?.activeWeeks.find((w) => w.weekStart === week) ?? null, [list, week]);
 
   const existingId = existing?.id ?? null;
+  const shown = existingId ? (payloads[existingId] ?? null) : null;
+  const needsLoad = existingId !== null && !shown;
+
+  const storePayload = (p: Payload) => setPayloads((all) => ({ ...all, [p.recap.id]: p }));
+  const forgetWeek = (w: string) => setList((l) => l && { ...l, recaps: l.recaps.filter((r) => r.weekStart !== w) });
+  // Quietly re-reads the week list; what's on screen is already up to date.
+  const refreshList = () =>
+    getJson<RecapListResponse>(`/api/recaps?tz=${tzOffset()}`).then((res) => {
+      if (res.ok) setList(res);
+    });
 
   // Load the stored recap for the selected week.
   useEffect(() => {
-    if (!existingId) return;
-    let alive = true;
-    const t = setTimeout(() => {
-      setLoadingRecap(true);
-      getJson<Payload & { owner: true }>(`/api/recaps/${existingId}`).then((res) => {
-        if (!alive) return;
-        setLoadingRecap(false);
-        if (res.ok) setPayload(res);
-        else toast(res.error.message, "error");
-      });
-    }, 0);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  }, [existingId, toast]);
-
-  const shown = payload && existing && payload.recap.id === existing.id ? payload : null;
+    if (!existingId || !needsLoad) return;
+    const ctrl = new AbortController();
+    getJson<Payload>(`/api/recaps/${existingId}`, ctrl.signal).then((res) => {
+      if (ctrl.signal.aborted) return;
+      if (res.ok) {
+        setPayloads((all) => ({ ...all, [existingId]: res }));
+        setRecapError(null);
+      } else setRecapError({ id: existingId, message: res.error.message });
+    });
+    return () => ctrl.abort();
+  }, [existingId, needsLoad, attempt]);
 
   async function generate() {
-    if (!week) return;
-    setGenerating(true);
-    setEmptyMessage(null);
+    if (!week || generatingWeek) return;
+    setGeneratingWeek(week);
+    setEmptyNote(null);
     const res = await postJson<({ empty: true; message: string } | ({ empty: false; refreshed: boolean } & Payload))>(
       "/api/recaps",
       { weekStart: week, tzOffsetMinutes: tzOffset() },
     );
-    setGenerating(false);
+    setGeneratingWeek(null);
     if (!res.ok) return toast(res.error.message, "error");
     if (res.empty) {
-      setEmptyMessage(res.message);
-      setPayload(null);
-      await loadList();
+      setEmptyNote({ week, message: res.message });
+      forgetWeek(week);
+      void refreshList();
       return;
     }
-    setPayload(res);
-    await loadList();
+    storePayload(res);
+    const { id, weekStart, visibility, totals, updatedAt } = res.recap;
+    setList((l) => l && { ...l, recaps: [{ id, weekStart, visibility, totals, updatedAt }, ...l.recaps.filter((r) => r.id !== id)] });
+    void refreshList();
     toast(res.refreshed ? "Recap updated with your latest activity." : "This week is final — showing the saved snapshot.", res.refreshed ? "success" : "info");
   }
 
@@ -177,71 +198,91 @@ function SignedInStudio() {
     return (
       <>
         <Header />
-        <Card>
-          <EmptyState title="Couldn’t load your recaps" description={listError} action={<Button onClick={() => location.reload()}>Retry</Button>} />
-        </Card>
+        <LoadError
+          title="Couldn’t load your recaps"
+          message={listError}
+          onRetry={() => {
+            setListError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
       </>
     );
   }
   if (!list || !week) return <StudioSkeleton />;
 
+  const title = weekLabel(week, list.currentWeek);
+  const inSentence = /^(This|Last) week$/.test(title) ? title.toLowerCase() : title;
+
   return (
     <>
       <Header />
-      <div className="mb-6 flex flex-wrap items-center gap-2" role="tablist" aria-label="Choose a week">
+      <div className="mb-6 flex flex-wrap items-center gap-2" role="group" aria-label="Choose a week">
         {weeks.map((w) => {
           const has = list.recaps.some((r) => r.weekStart === w);
           return (
             <button
               key={w}
               type="button"
-              role="tab"
-              aria-selected={w === week}
-              onClick={() => {
-                setWeek(w);
-                setEmptyMessage(null);
-              }}
+              aria-pressed={w === week}
+              onClick={() => setWeek(w)}
               className={cn(
                 "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition",
                 w === week ? "border-primary bg-primary text-[#fbfaf5]" : "border-line bg-surface text-ink-soft hover:border-line-strong",
               )}
             >
               {weekLabel(w, list.currentWeek)}
-              {has ? <Check className="size-3.5 opacity-80" aria-label="Recap saved" /> : null}
+              {has ? (
+                <>
+                  <Check className="size-3.5 opacity-80" aria-hidden />
+                  <span className="sr-only">(recap saved)</span>
+                </>
+              ) : null}
             </button>
           );
         })}
       </div>
 
       {existing && !shown ? (
-        loadingRecap ? <StudioSkeleton /> : null
+        recapError?.id === existing.id ? (
+          <LoadError
+            title="Couldn’t load this recap"
+            message={recapError.message}
+            onRetry={() => {
+              setRecapError(null);
+              setAttempt((n) => n + 1);
+            }}
+          />
+        ) : (
+          <WorkspaceSkeleton />
+        )
       ) : shown ? (
         <RecapWorkspace
           key={shown.recap.id}
           payload={shown}
-          weekTitle={weekLabel(week, list.currentWeek)}
-          generating={generating}
+          weekTitle={title}
+          generating={generatingWeek !== null}
           onRefresh={generate}
-          onChange={setPayload}
-          onDeleted={async () => {
-            setPayload(null);
-            await loadList();
+          onChange={storePayload}
+          onDeleted={() => {
+            forgetWeek(shown.recap.weekStart);
+            void refreshList();
           }}
         />
       ) : (
         <Card>
           <EmptyState
             icon={<CalendarRange className="size-5" />}
-            title={activity ? `${weekLabel(week, list.currentWeek)}: ready to recap` : `Nothing to recap for ${weekLabel(week, list.currentWeek).toLowerCase()}`}
+            title={activity ? `${title}: ready to recap` : `Nothing to recap for ${inSentence}`}
             description={
-              emptyMessage ??
+              (emptyNote?.week === week ? emptyNote.message : null) ??
               (activity
                 ? `${activity.saves} ${activity.saves === 1 ? "save" : "saves"} and ${activity.logs} ${activity.logs === 1 ? "log" : "logs"} between ${rangeLabel(week)}. Generate a recap to see your stats and shareable cards.`
                 : "Recaps only use real activity. Save or log a few reels in My Feed and come back.")
             }
             action={
               activity ? (
-                <Button onClick={generate} loading={generating} leading={<Sparkles className="size-4" />}>
+                <Button onClick={generate} loading={generatingWeek !== null} leading={<Sparkles className="size-4" />}>
                   Generate recap
                 </Button>
               ) : (
@@ -281,6 +322,8 @@ function RecapWorkspace({
   const [saving, setSaving] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busyCard, setBusyCard] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const cards = view === "owner" ? payload.cards : payload.publicCards;
   const blockedReason = payload.privacy.profilePrivate
@@ -294,7 +337,9 @@ function RecapWorkspace({
     return `/api/recaps/${recap.id}/card?card=${card}&format=${format}&v=${version}${view === "public" ? "&view=public" : ""}`;
   }
 
+  // Controls stay enabled while saving (disabling would drop keyboard focus), so extra changes are ignored here.
   async function patch(body: Record<string, unknown>, msg?: string) {
+    if (saving) return;
     setSaving(true);
     const res = await requestJson<Payload>("PATCH", `/api/recaps/${recap.id}`, body);
     setSaving(false);
@@ -314,6 +359,8 @@ function RecapWorkspace({
   }
 
   async function download(card: CardName) {
+    if (busyCard) return;
+    setBusyCard(`download-${card}`);
     try {
       const blob = await fetchCard(card);
       const url = URL.createObjectURL(blob);
@@ -325,10 +372,14 @@ function RecapWorkspace({
       logAsset(card, "download");
     } catch {
       toast("Couldn’t render that card. Try again.", "error");
+    } finally {
+      setBusyCard(null);
     }
   }
 
   async function share(card: CardName) {
+    if (busyCard) return;
+    setBusyCard(`share-${card}`);
     try {
       const blob = await fetchCard(card);
       const file = new File([blob], `week-in-reels-${card}.png`, { type: "image/png" });
@@ -344,17 +395,22 @@ function RecapWorkspace({
       toast("This browser can’t share images directly — download the card instead.", "info");
     } catch (err) {
       if ((err as Error)?.name !== "AbortError") toast("Sharing didn’t work. Try downloading the card.", "error");
+    } finally {
+      setBusyCard(null);
     }
   }
 
+  const publicUrl = `${window.location.origin}/r/${recap.id}`;
+
   async function copyLink() {
-    const publicUrl = `${window.location.origin}/r/${recap.id}`;
     try {
       await navigator.clipboard.writeText(publicUrl);
       toast("Public link copied.");
+      setCopyFailed(false);
       logAsset("all", "copy_link");
     } catch {
-      toast(publicUrl, "info");
+      setCopyFailed(true);
+      toast("Couldn’t copy — select the link under Sharing and copy it manually.", "error");
     }
   }
 
@@ -370,6 +426,7 @@ function RecapWorkspace({
   async function remove() {
     const res = await requestJson("DELETE", `/api/recaps/${recap.id}`);
     if (!res.ok) return toast(res.error.message, "error");
+    setConfirmDelete(false);
     toast("Recap deleted.");
     onDeleted();
   }
@@ -453,17 +510,16 @@ function RecapWorkspace({
                     format === "story" ? "aspect-[9/16]" : "aspect-[4/5]",
                   )}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={cardSrc(card)} alt={`${CARD_LABELS[card]} card`} className="size-full object-cover" loading="lazy" />
+                  <CardImage src={cardSrc(card)} alt={`${CARD_LABELS[card]} card`} />
                 </div>
                 <figcaption className="mt-2 flex items-center justify-between gap-2">
                   <span className="text-[12.5px] font-medium text-ink-soft">{CARD_LABELS[card]}</span>
                   <span className="flex gap-1">
-                    <Button size="icon-sm" variant="ghost" aria-label={`Download ${CARD_LABELS[card]}`} onClick={() => download(card)}>
-                      <Download className="size-4" />
+                    <Button size="icon-sm" variant="ghost" aria-label={`Download ${CARD_LABELS[card]}`} aria-busy={busyCard === `download-${card}`} onClick={() => download(card)}>
+                      {busyCard === `download-${card}` ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
                     </Button>
-                    <Button size="icon-sm" variant="ghost" aria-label={`Share ${CARD_LABELS[card]}`} onClick={() => share(card)}>
-                      <Share2 className="size-4" />
+                    <Button size="icon-sm" variant="ghost" aria-label={`Share ${CARD_LABELS[card]}`} aria-busy={busyCard === `share-${card}`} onClick={() => share(card)}>
+                      {busyCard === `share-${card}` ? <Loader2 className="size-4 animate-spin" /> : <Share2 className="size-4" />}
                     </Button>
                   </span>
                 </figcaption>
@@ -514,13 +570,14 @@ function RecapWorkspace({
             </div>
             <Switch
               checked={recap.visibility === "public"}
-              disabled={saving}
-              onChange={(v) => patch({ visibility: v ? "public" : "private" }, v ? "Recap published." : "Recap is private again.")}
+              onChange={(v) =>
+                patch({ visibility: v ? "public" : "private" }, !v ? "Recap is private again." : blockedReason ? undefined : "Recap published.")
+              }
               label="Publish publicly"
               description="Anyone with the link can view it, and it can appear on your profile."
             />
             {recap.visibility === "public" && blockedReason ? (
-              <p className="rounded-xl border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] leading-relaxed text-warn">
+              <p role="status" className="rounded-xl border border-warn/30 bg-warn-soft px-3 py-2 text-[12.5px] leading-relaxed text-warn">
                 {blockedReason}{" "}
                 <Link href="/app/profile" className="font-medium underline underline-offset-2">
                   Privacy settings
@@ -537,16 +594,24 @@ function RecapWorkspace({
                 </LinkButton>
               </div>
             ) : null}
+            {copyFailed && recap.visibility === "public" && !blockedReason ? (
+              <input
+                readOnly
+                value={publicUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Public link"
+                className={cn(fieldClass, "h-10 font-mono text-[12.5px]")}
+              />
+            ) : null}
             <Switch
               checked={recap.showIdentity}
-              disabled={saving}
               onChange={(v) => patch({ showIdentity: v })}
               label="Show my name and photo"
               description="Off = cards and the public page are anonymous."
             />
             <div>
               <div className="mb-2 text-[13.5px] font-medium text-ink">Card theme</div>
-              <div className="flex gap-2" role="radiogroup" aria-label="Card theme">
+              <div className="flex gap-2" role="radiogroup" aria-label="Card theme" onKeyDown={onRadioKeyDown}>
                 {THEMES.map((t) => (
                   <button
                     key={t.id}
@@ -555,7 +620,8 @@ function RecapWorkspace({
                     aria-checked={recap.theme === t.id}
                     aria-label={t.label}
                     title={t.label}
-                    disabled={saving}
+                    tabIndex={recap.theme === t.id ? 0 : -1}
+                    data-locked // choosing saves, so arrow keys only move focus
                     onClick={() => patch({ theme: t.id as RecapTheme })}
                     className={cn(
                       "grid size-10 place-items-center rounded-xl border-2 text-[13px] font-display transition",
@@ -596,20 +662,9 @@ function RecapWorkspace({
             >
               {payload.canRefresh ? "Refresh with latest activity" : "Week finished — snapshot is final"}
             </Button>
-            {confirmDelete ? (
-              <div className="flex gap-2">
-                <Button size="sm" variant="danger" className="flex-1" onClick={remove}>
-                  Delete recap
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
-                  Cancel
-                </Button>
-              </div>
-            ) : (
-              <Button size="sm" variant="ghost" className="w-full" leading={<Trash2 className="size-3.5" />} onClick={() => setConfirmDelete(true)}>
-                Delete this recap
-              </Button>
-            )}
+            <Button size="sm" variant="ghost" className="w-full" leading={<Trash2 className="size-3.5" />} onClick={() => setConfirmDelete(true)}>
+              Delete this recap
+            </Button>
           </Card>
         </div>
       </div>
@@ -619,8 +674,14 @@ function RecapWorkspace({
         <p className="mb-4 text-[12.5px] text-muted">Hide anything you’d rather not include. Hidden items are left out of every card and the public page.</p>
         <ul className="divide-y divide-line">
           {payload.items.map((it) => (
-            <li key={it.bookmarkId} className={cn("flex items-center gap-3 py-3", it.hiddenInRecap && "opacity-55")}>
-              <a href={it.url} target="_blank" rel="noopener noreferrer" className="group block size-14 shrink-0 overflow-hidden rounded-xl bg-cream">
+            <li key={it.bookmarkId} className="flex items-center gap-3 py-3">
+              <a
+                href={it.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Open on ${it.platform === "youtube" ? "YouTube" : "Instagram"}: ${it.title ?? "saved post"}`}
+                className={cn("group block size-14 shrink-0 overflow-hidden rounded-xl bg-cream", it.hiddenInRecap && "opacity-45")}
+              >
                 <ReelThumb reel={it} />
               </a>
               <div className="min-w-0 flex-1">
@@ -630,6 +691,7 @@ function RecapWorkspace({
                     {it.creatorName ?? (it.platform === "youtube" ? "YouTube" : "Instagram")} · {it.platform === "youtube" ? "YouTube" : "Instagram"}
                   </span>
                   {it.logCount ? <span>· logged {it.logCount}×</span> : null}
+                  {it.hiddenInRecap ? <Badge tone="warn">Hidden from recap</Badge> : null}
                   {it.hiddenOnProfile ? (
                     <Badge tone="neutral">Hidden on profile</Badge>
                   ) : it.isPublic ? (
@@ -642,8 +704,7 @@ function RecapWorkspace({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                disabled={saving}
-                aria-label={it.hiddenInRecap ? "Include in recap" : "Hide from recap"}
+                aria-label={`${it.hiddenInRecap ? "Include in recap" : "Hide from recap"}: ${it.title ?? "Untitled save"}`}
                 title={it.hiddenInRecap ? "Include in recap" : "Hide from recap"}
                 onClick={() => toggleHidden(it.bookmarkId)}
               >
@@ -653,6 +714,15 @@ function RecapWorkspace({
           ))}
         </ul>
       </Card>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete this recap?"
+        description="Its public link stops working. Your saves stay in My Feed."
+        confirmLabel="Delete recap"
+        onConfirm={remove}
+        onClose={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

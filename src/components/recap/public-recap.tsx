@@ -4,6 +4,7 @@ import { Avatar } from "@/components/social/avatar";
 import { PlatformGlyph, ReelThumb } from "@/components/social/reel-card";
 import { LinkButton } from "@/components/ui/button";
 import { Card } from "@/components/ui/primitives";
+import { CardImage } from "./card-image";
 import { RecapViewBeacon } from "./view-beacon";
 import { CARD_LABELS, rangeLabel, type CardName, type ClientRecapView } from "./types";
 
@@ -25,7 +26,7 @@ export function PublicRecap({
     { value: view.totals.items, label: view.totals.items === 1 ? "reel caught their eye" : "reels caught their eye" },
     { value: view.totals.saves, label: view.totals.saves === 1 ? "new save" : "new saves" },
     { value: view.totals.activeDays, label: `active ${view.totals.activeDays === 1 ? "day" : "days"} of 7` },
-    { value: view.streakAtEnd, label: `${view.streakAtEnd === 1 ? "day" : "days"} streak` },
+    { value: view.streakAtEnd, label: "day streak" },
   ];
   return (
     <article className="space-y-8">
@@ -43,7 +44,7 @@ export function PublicRecap({
       ) : null}
 
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-muted">
             Week in reels · {rangeLabel(view.weekStart)}, {year}
           </p>
@@ -53,7 +54,7 @@ export function PublicRecap({
           <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-soft">{view.personality.line}</p>
         </div>
         {view.identity ? (
-          <Link href={`/u/${view.identity.username}`} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-2.5 pr-4 shadow-soft hover:border-line-strong">
+          <Link href={`/u/${view.identity.username}`} className="flex max-w-full items-center gap-3 rounded-2xl border border-line bg-surface p-2.5 pr-4 shadow-soft hover:border-line-strong">
             <Avatar src={view.identity.avatarUrl} name={view.identity.displayName} size={44} />
             <span className="min-w-0">
               <span className="block truncate text-[14px] font-medium text-ink">{view.identity.displayName}</span>
@@ -81,17 +82,11 @@ export function PublicRecap({
 
       <section>
         <h2 className="mb-3 text-[15px] font-semibold text-ink">Cards</h2>
-        <div className="thin-scroll -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-3">
+        <div tabIndex={0} role="region" aria-label="Recap cards" className="thin-scroll -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-3">
           {cards.map((c) => (
             <figure key={c} className="w-[240px] shrink-0 snap-start sm:w-[280px]">
               <div className="aspect-[4/5] overflow-hidden rounded-2xl border border-line bg-cream shadow-soft">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={`/api/recaps/${view.id}/card?card=${c}&format=feed&view=public&v=${v}`}
-                  alt={`${CARD_LABELS[c]} card`}
-                  loading="lazy"
-                  className="size-full object-cover"
-                />
+                <CardImage src={`/api/recaps/${view.id}/card?card=${c}&format=feed&view=public&v=${v}`} alt={`${CARD_LABELS[c]} card`} />
               </div>
               <figcaption className="mt-2 text-[12.5px] text-muted">{CARD_LABELS[c]}</figcaption>
             </figure>
