@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Download, FlaskConical, HardDrive, MonitorSmartphone, Share, ShieldCheck, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
+import { useMe } from "@/components/app/me";
 import { useUpgrade } from "@/components/app/upgrade";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { Dialog, Segmented } from "@/components/ui/interactive";
 import { Badge, Card, Input, Label, Progress, Skeleton } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { PLANS, getPlan, type PlanId } from "@/lib/plans";
 import { useHydrated, useWorkspace, workspace } from "@/lib/store";
+import { authClient } from "@/lib/auth-client";
 import { useCapabilities, type Capabilities } from "@/lib/use-capabilities";
+import { useSyncStatus } from "@/lib/workspace-sync";
 import { cn } from "@/lib/utils";
 import { downloadFile } from "./helpers";
 
@@ -21,6 +24,7 @@ export function SettingsView() {
       <PageHeader title="Settings" description="Your workspace, plan, data and device." />
       <div className="mx-auto max-w-3xl space-y-6 pb-12 lg:mx-0">
         <ProfileSection />
+        <AccountSection />
         <PlanSection />
         <IntegrationsSection />
         <InstallSection />
@@ -95,6 +99,67 @@ function ProfileForm({ initial }: { initial: string }) {
   );
 }
 
+/* ── Account ──────────────────────────────────────────────── */
+
+function AccountSection() {
+  const me = useMe();
+  const caps = useCapabilities();
+  const toast = useToast();
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (me.loading) return <Skeleton className="h-32 rounded-[var(--radius-card)]" />;
+  const user = me.data?.user;
+
+  if (!user) {
+    return (
+      <Section title="Account" description="Your drafts are only on this device. Sign in to back them up and use them anywhere.">
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href="/sign-up?next=/app/settings">Create an account</LinkButton>
+          <LinkButton href="/sign-in?next=/app/settings" variant="secondary">
+            Sign in
+          </LinkButton>
+        </div>
+      </Section>
+    );
+  }
+
+  async function resend() {
+    setBusy(true);
+    const res = await authClient.sendVerificationEmail({ email: user!.email, callbackURL: "/app/settings" });
+    setBusy(false);
+    if (res.error) toast("Couldn’t send the email. Try again in a minute.", "error");
+    else setSent(true);
+  }
+
+  return (
+    <Section title="Account" description="Your studio is backed up to this account.">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-[14px] font-medium">{user.email}</span>
+          {user.emailVerified ? (
+            <Badge tone="green" dot>
+              Confirmed
+            </Badge>
+          ) : (
+            <Badge tone="warn">Not confirmed</Badge>
+          )}
+        </div>
+        {!user.emailVerified && caps?.email ? (
+          sent ? (
+            <p role="status" className="text-[13px] text-primary">
+              Check your inbox for the link.
+            </p>
+          ) : (
+            <Button size="sm" variant="secondary" loading={busy} onClick={resend}>
+              Send confirmation email
+            </Button>
+          )
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
 /* ── Plan & usage ─────────────────────────────────────────── */
 
 function PlanSection() {
@@ -143,19 +208,18 @@ function PlanSection() {
         <div className="flex items-start gap-2.5">
           <FlaskConical className="mt-0.5 size-4 shrink-0 text-warn" />
           <div className="min-w-0 flex-1">
-            <p className="text-[13.5px] font-medium">Preview plans</p>
+            <p className="text-[13.5px] font-medium">Early access</p>
             <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
-              Billing isn’t live yet — switch plans locally to preview Pro and Creator features. No charge, nothing
-              leaves this device.
+              Every plan is free for now. Switch to Pro or Creator to use their features. We don’t take payments yet.
             </p>
             <Segmented
               className="mt-3"
               value={ws.plan}
               onChange={(v: PlanId) => {
                 workspace.setPlan(v);
-                toast(`Previewing ${getPlan(v).name}`, "info");
+                toast(`${getPlan(v).name} is on`);
               }}
-              ariaLabel="Preview plan"
+              ariaLabel="Plan"
               options={PLANS.map((p) => ({ value: p.id, label: p.name }))}
             />
           </div>
@@ -168,21 +232,19 @@ function PlanSection() {
 /* ── Integrations ─────────────────────────────────────────── */
 
 const INTEGRATIONS: { key: keyof Capabilities; label: string; hint: string }[] = [
-  { key: "ai", label: "AI generation", hint: "GEMINI_API_KEY / GROQ_API_KEY (free)" },
-  { key: "audioTranscription", label: "Audio & video transcription", hint: "GROQ_API_KEY (free)" },
-  { key: "transcripts", label: "Automatic transcripts", hint: "TRANSCRIPT_PROVIDER_URL" },
-  { key: "instagramMetadata", label: "Instagram metadata", hint: "META_OEMBED_ACCESS_TOKEN" },
-  { key: "linkedin", label: "LinkedIn sign-in", hint: "LINKEDIN_CLIENT_ID / SECRET" },
-  { key: "x", label: "X API", hint: "X_CLIENT_ID / SECRET" },
-  { key: "imageGeneration", label: "AI image generation", hint: "Not yet available" },
+  { key: "ai", label: "AI generation", hint: "Drafts, hooks and Brand DNA" },
+  { key: "transcripts", label: "YouTube transcripts", hint: "Read from public video links" },
+  { key: "audioTranscription", label: "File transcription", hint: "Audio and video you upload" },
+  { key: "instagramMetadata", label: "Instagram previews", hint: "Reel titles and thumbnails" },
+  { key: "linkedin", label: "LinkedIn", hint: "Name and photo only" },
 ];
 
 function IntegrationsSection() {
   const caps = useCapabilities();
   return (
     <Section
-      title="Integrations"
-      description="Configured on the server. API keys never reach your browser."
+      title="What’s available"
+      description="Features that are switched on for everyone on Sagely right now."
       action={
         <Link
           href="/app/accounts"
@@ -203,7 +265,7 @@ function IntegrationsSection() {
             >
               <div className="min-w-0">
                 <p className="text-[13.5px] font-medium">{i.label}</p>
-                <p className="truncate font-mono text-[11px] text-muted">{i.hint}</p>
+                <p className="truncate text-[12px] text-muted">{i.hint}</p>
               </div>
               {caps[i.key] ? (
                 <Badge tone="green" dot>
@@ -294,6 +356,9 @@ function DataSection() {
   const ws = useWorkspace();
   const hydrated = useHydrated();
   const toast = useToast();
+  const me = useMe();
+  const sync = useSyncStatus();
+  const signedIn = Boolean(me.data?.user);
   const [confirm, setConfirm] = useState(false);
   const [typed, setTyped] = useState("");
 
@@ -307,7 +372,11 @@ function DataSection() {
   return (
     <Section
       title="Data & privacy"
-      description="Until accounts launch, your workspace lives only in this browser’s local storage."
+      description={
+        signedIn
+          ? "Drafts, Brand DNA, tracked posts and plans are saved to your account and on this device."
+          : "Your studio lives only in this browser until you sign in."
+      }
       icon={<HardDrive className="size-4" />}
     >
       <p className="text-[13px] leading-relaxed text-muted">
@@ -320,7 +389,15 @@ function DataSection() {
             ))
           : "…"}
         <br />
-        Clearing your browser data or switching devices means starting fresh — export a backup first.
+        {sync.state === "error" ? (
+          <span role="status" className="text-warn">
+            Not backed up right now: {sync.message}
+          </span>
+        ) : signedIn ? (
+          sync.state === "syncing" ? "Saving to your account…" : "Backed up to your account."
+        ) : (
+          "Clearing your browser data means starting over, so sign in or export a backup first."
+        )}
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
         <Button
@@ -338,7 +415,7 @@ function DataSection() {
           Export workspace (JSON)
         </Button>
         <Button variant="danger" leading={<Trash2 className="size-4" />} onClick={() => setConfirm(true)}>
-          Delete all local data
+          Delete studio data
         </Button>
       </div>
 
@@ -349,7 +426,7 @@ function DataSection() {
           setTyped("");
         }}
         title="Delete everything?"
-        description="This permanently removes all creations, Brand DNA profiles, tracked posts, plans and settings from this browser."
+        description={`This permanently removes all drafts, Brand DNA profiles, tracked posts, plans and settings from ${signedIn ? "your account and every device" : "this browser"}.`}
       >
         <Label htmlFor="confirm-delete">
           Type <span className="font-mono text-ink">delete</span> to confirm
@@ -372,7 +449,7 @@ function DataSection() {
               workspace.reset();
               setConfirm(false);
               setTyped("");
-              toast("All local data deleted", "info");
+              toast("Studio data deleted", "info");
             }}
           >
             Delete everything

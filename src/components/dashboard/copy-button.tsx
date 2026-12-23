@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -17,7 +17,9 @@ export function CopyButton({
   variant?: "secondary" | "ghost" | "soft";
 }) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const toast = useToast();
+  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <Button
       size={size}
@@ -28,9 +30,10 @@ export function CopyButton({
           await navigator.clipboard.writeText(text);
           setCopied(true);
           toast("Copied to clipboard");
-          setTimeout(() => setCopied(false), 1600);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1600);
         } catch {
-          toast("Couldn’t access the clipboard", "error");
+          toast("Couldn’t access the clipboard. Select the text and copy it yourself.", "error");
         }
       }}
     >

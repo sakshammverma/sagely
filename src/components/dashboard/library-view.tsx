@@ -387,7 +387,7 @@ function Inspiration() {
         open={open}
         onClose={() => setOpen(false)}
         title="Save a post you admire"
-        description="Stored on this device only. Used as a reference for structure, never as source text."
+        description="Private to you. Used as a reference for structure, never as source text."
       >
         <form onSubmit={save} className="space-y-4">
           <div>

@@ -315,7 +315,7 @@ function Detail({ c }: { c: SavedCreation }) {
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
         title="Delete this creation?"
-        description="This removes the source, transcript, analysis and all variations from this device. Planned calendar slots for it are removed too. This can’t be undone."
+        description="This removes the source, transcript, analysis and all variations. Planned calendar slots for it are removed too. This can’t be undone."
       >
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirmDelete(false)}>

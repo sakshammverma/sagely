@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { SAMPLES } from "@/lib/sample-content";
 import type { SavedCreation } from "@/lib/types";
 import { SourceIcon } from "@/components/ui/platform-icons";
@@ -13,13 +16,23 @@ export function SourceThumb({
   className?: string;
   showCaption?: boolean;
 }) {
+  // Instagram thumbnail links expire, so a saved one can stop loading.
+  const [broken, setBroken] = useState<string | null>(null);
+  // cn() can’t resolve conflicts, so only round the corners when the caller doesn’t.
+  const base = /(^|\s)rounded-/.test(className ?? "") ? className : cn("rounded-xl", className);
   const sample = creation.isSample ? SAMPLES.find((s) => s.url === creation.sourceUrl) : undefined;
 
-  if (creation.thumbnailUrl) {
+  if (creation.thumbnailUrl && creation.thumbnailUrl !== broken) {
     return (
-      <div className={cn("relative overflow-hidden rounded-xl bg-cream", className)}>
+      <div className={cn("relative overflow-hidden bg-cream", base)}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={creation.thumbnailUrl} alt="" className="size-full object-cover" loading="lazy" />
+        <img
+          src={creation.thumbnailUrl}
+          alt=""
+          className="size-full object-cover"
+          loading="lazy"
+          onError={() => setBroken(creation.thumbnailUrl)}
+        />
         <span className="absolute bottom-1.5 left-1.5 grid size-6 place-items-center rounded-md bg-surface/90 shadow-soft">
           <SourceIcon platform={creation.sourcePlatform} className="size-3.5" />
         </span>
@@ -30,7 +43,7 @@ export function SourceThumb({
   if (sample) {
     return (
       <div
-        className={cn("relative flex items-end overflow-hidden rounded-xl p-2.5", className)}
+        className={cn("relative flex items-end overflow-hidden p-2.5", base)}
         style={{ background: sample.thumb.bg, color: sample.thumb.fg }}
       >
         <div className="paper absolute inset-0 opacity-40" aria-hidden />
@@ -47,8 +60,8 @@ export function SourceThumb({
   return (
     <div
       className={cn(
-        "relative grid place-items-center overflow-hidden rounded-xl border border-line bg-gradient-to-br from-accent-soft to-cream",
-        className,
+        "relative grid place-items-center overflow-hidden border border-line bg-gradient-to-br from-accent-soft to-cream",
+        base,
       )}
     >
       <SourceIcon platform={creation.sourcePlatform} className="size-5 opacity-80" />
