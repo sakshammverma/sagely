@@ -44,3 +44,7 @@ next-env.d.ts
 
 # embedded dev database
 /.data
+
+# media build scratch (rendered frames, demo session cookies)
+/brag-output/work/
+/screenshots/work/
